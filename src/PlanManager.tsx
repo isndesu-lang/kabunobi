@@ -17,6 +17,7 @@ import {
 import type { usePlanLibrary } from "./usePlanLibrary";
 import type { Projection } from "./engine/results";
 import { monthlyCsv } from "./monthlyCsv";
+import PlanTools from "./PlanTools";
 import mark from "./mark.svg";
 
 function download(content: string, name: string, type = "application/json") {
@@ -120,7 +121,7 @@ function Backup({ store, close }: { store: Store; close: () => void }) {
         <>
           <h3>以前の保存データ</h3>
           <p>
-            旧版や別のタブで保存したデータです。開いても今の入力は残ります。
+            ほかのプランや旧版から引き継いだデータです。開いても今の入力は残ります。
           </p>
           <ul className="restore-list">
             {archived.map((p, i) => (
@@ -157,6 +158,8 @@ export default function PlanManager({
   onReset: () => void;
 }) {
   const [panel, setPanel] = useState<"help" | "export" | null>(null);
+  const [csvId, setCsvId] = useState("");
+  const csvAsset = result?.assets.find((a) => a.id === csvId);
   const dialog = useRef<HTMLDialogElement>(null);
   function show(key: "help" | "export") {
     setPanel(key);
@@ -182,19 +185,6 @@ export default function PlanManager({
                   : store.status}
               </span>
             )}
-            <div className="edit-actions">
-              <button
-                type="button"
-                disabled={!store.canUndo}
-                onClick={store.undo}
-                title="直前の編集を1回だけ取り消します"
-              >
-                1つ前に戻す
-              </button>
-              <button type="button" onClick={onReset}>
-                入力をすべて消す
-              </button>
-            </div>
             <button type="button" onClick={() => show("help")}>
               <CircleHelp />
               使い方
@@ -274,8 +264,26 @@ export default function PlanManager({
           {panel === "export" && (
             <>
               <p>
-                このブラウザに1件を自動保存します。サイトデータを消すと入力も消えます。条件を残すにはバックアップを取ってください。
+                「{store.plan.name}
+                」に自動保存します。ブラウザのデータを消す前にバックアップを取ってください。
               </p>
+              <PlanTools store={store} result={result} close={close} />
+              {result && result.assets.length > 1 && (
+                <label className="stack">
+                  CSVの対象
+                  <select
+                    value={csvAsset?.id ?? ""}
+                    onChange={(e) => setCsvId(e.target.value)}
+                  >
+                    <option value="">全資産</option>
+                    {result.assets.map((a, i) => (
+                      <option key={a.id} value={a.id}>
+                        {i + 1}. {a.name}（{a.account}）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="file-options">
                 <button
                   type="button"
@@ -283,8 +291,15 @@ export default function PlanManager({
                   onClick={() => {
                     if (result)
                       download(
-                        monthlyCsv(result),
-                        "資産推移_" + result.yearMonth + ".csv",
+                        monthlyCsv(result, csvAsset?.id),
+                        "資産推移_" +
+                          (csvAsset
+                            ? "資産" +
+                              (result.assets.indexOf(csvAsset) + 1) +
+                              "_"
+                            : "") +
+                          result.yearMonth +
+                          ".csv",
                         "text/csv;charset=utf-8",
                       );
                   }}
@@ -292,7 +307,9 @@ export default function PlanManager({
                   <FileSpreadsheet />
                   <span>
                     月別データを保存（CSV）
-                    <small>全資産の月末残高・元本・税額など</small>
+                    <small>
+                      {csvAsset?.name ?? "全資産"}の月末残高・元本・税額など
+                    </small>
                   </span>
                 </button>
                 <button
@@ -314,6 +331,17 @@ export default function PlanManager({
                 <p className="hint">試算結果が出ると保存・印刷できます。</p>
               )}
               <Backup store={store} close={close} />
+              <button
+                type="button"
+                className="text-button reset-working"
+                onClick={() => {
+                  close();
+                  onReset();
+                }}
+              >
+                入力をすべて消す
+              </button>
+              <small>編集中のプランのみ</small>
             </>
           )}
           {panel === "help" && (
@@ -323,11 +351,15 @@ export default function PlanManager({
               <p>
                 毎月の積立額・想定年利・運用期間を入力します。グラフの実線は資産額、破線は投資元本です。
               </p>
-              <p>年利はバーで0.1%刻み、直接入力で小数第6位まで指定できます。</p>
+              <p>
+                想定年利は信託報酬・手数料を引いた後の年利です。バーで0.1%刻み、直接入力で小数第6位まで指定できます。
+              </p>
               <h3>NISAの両枠を使う</h3>
               <p>
-                口座区分を「NISAつみたて投資枠」にし、枠を超えた分の購入先を選びます。「成長投資枠
-                → 残りは課税口座」なら、両枠を使い切った後も積立が続きます。
+                「口座区分」で毎月先に使う枠を選び、「NISA枠を超えた分」で次の枠とその後の購入先を選びます。両枠で積み立てられる商品を想定します。
+              </p>
+              <p>
+                ボーナスだけ成長枠で買う場合は、つみたて枠の資産で「ボーナス月に成長枠で一括投資」を押し、月と金額を指定します。一括投資はつみたて枠には回しません。
               </p>
               <h3>保有中の資産を入力する</h3>
               <p>
@@ -343,6 +375,9 @@ export default function PlanManager({
               </p>
               <h3>試算結果の見方</h3>
               <p>
+                グラフの点は予定、目標線は全資産の目標額です。「年ごとの推移」で年末の金額とNISAの使用額を確認できます。個別資産を選ぶとグラフ下の元本・損益、月別・年別の金額が切り替わります。
+              </p>
+              <p>
                 税引後は、その月末に残りをすべて売った場合の概算です。運用損益は、評価額にこれまでの支出額を足し、投資元本を引いたものです。税引前の損益には支払った税金も足し戻します。
               </p>
               <p>
@@ -350,7 +385,10 @@ export default function PlanManager({
               </p>
               <h3>入力を残す</h3>
               <p>
-                このブラウザに自動保存します。「1つ前に戻す」は直前の1回だけです。サイトデータを消す前に「保存・印刷」からバックアップを取ってください。
+                条件を比べるときは「保存・印刷」→「プランを保存・比較」→「コピーを作る」で複製し、積立額などを変更します。「入力をすべて消す」は「保存・印刷」の下部にあります。
+              </p>
+              <p>
+                編集中のプランに自動保存します。同じ画面で30操作まで戻せます。プランの切り替えや再読み込みで履歴は消えます。サイトデータを消す前に「保存・印刷」からバックアップを取ってください。
               </p>
               <h3>不具合・改善のご連絡</h3>
               <p>

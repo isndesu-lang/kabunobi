@@ -38,7 +38,13 @@ export function usePlanLibrary() {
   const [conflict, setConflict] = useState(false);
   const [failure, setFailure] = useState(Boolean(boot.issue));
   const current = useRef(library);
-  const [previous, setPrevious] = useState<Library | null>(null);
+  const [past, setPast] = useState<Library[]>([]);
+  const [future, setFuture] = useState<Library[]>([]);
+  function clearHistory() {
+    setPast([]);
+    setFuture([]);
+    endFieldEdit();
+  }
   const editingField = useRef(false);
   function endFieldEdit() {
     editingField.current = false;
@@ -113,19 +119,30 @@ export function usePlanLibrary() {
     };
   }, []);
   function change(transform: (lib: Library) => Library) {
-    setPrevious(null);
+    clearHistory();
     save(transform(current.current));
   }
   function undo() {
+    const previous = past.at(-1);
     if (!previous) return;
     endFieldEdit();
-    setPrevious(null);
+    setPast(past.slice(0, -1));
+    setFuture([...future, current.current]);
     save(previous);
+  }
+  function redo() {
+    const next = future.at(-1);
+    if (!next) return;
+    endFieldEdit();
+    setFuture(future.slice(0, -1));
+    setPast([...past, current.current]);
+    save(next);
   }
   function edit(transform: (p: Plan) => Plan) {
     // 同じ入力欄での連続入力と、フォーカスを外したときの整形を1回にまとめる。
     const lib = current.current;
-    if (!editingField.current) setPrevious(lib);
+    if (!editingField.current) setPast((list) => [...list.slice(-29), lib]);
+    setFuture([]);
     const field = document.activeElement;
     editingField.current =
       field instanceof HTMLInputElement &&
@@ -151,7 +168,7 @@ export function usePlanLibrary() {
     current.current = fresh.value;
     expected.current = fresh.raw;
     blocked.current = dirty.current = false;
-    setPrevious(null);
+    clearHistory();
     setLibrary(fresh.value);
     setConflict(false);
     setFailure(false);
@@ -184,7 +201,7 @@ export function usePlanLibrary() {
         expected.current = writeLibrary(window.localStorage, raw, merged);
         current.current = merged;
         blocked.current = dirty.current = false;
-        setPrevious(null);
+        clearHistory();
         setLibrary(merged);
         setStatus("別名で保存済み");
         setFailure(false);
@@ -220,7 +237,9 @@ export function usePlanLibrary() {
     change,
     edit,
     undo,
-    canUndo: previous !== null,
+    canUndo: past.length > 0,
+    redo,
+    canRedo: future.length > 0,
     endFieldEdit,
     reload,
     preserveCopy,

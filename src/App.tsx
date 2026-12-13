@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Decimal } from "decimal.js";
 import EditorRow, { amountLabel } from "./EditorRow";
-import AssetEditor from "./AssetEditor";
+import AssetEditor, { ContributionTotal } from "./AssetEditor";
 import NisaOpeningEditor from "./NisaOpeningEditor";
 import WithdrawalEditor from "./WithdrawalEditor";
 import SettlementDetails, { PolicyDetails } from "./SettlementDetails";
@@ -28,10 +28,18 @@ import {
   toYearMonth,
 } from "./engine/planInputs";
 
-import { ArrowDown, ArrowUp, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Undo2, Redo2 } from "lucide-react";
 import YearMonthField, { japaneseMonth } from "./YearMonthField";
 import { RangeField } from "./InputFields";
 import type { Projection } from "./engine/results";
+import { timeline } from "./insights";
+import {
+  AssetComparison,
+  Calendar,
+  GoalSolver,
+  Inflation,
+  Yearly,
+} from "./AnalysisViews";
 
 type MonthlyDisplay = {
   open: boolean;
@@ -246,7 +254,18 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     autoLimitNisa,
     taxableOverflow,
     growthOverflow,
+    regularOverflow,
   } = store.plan;
+  const hasGrowth = assets.some((a) => nisaBucket(a.account) === "growth");
+  const { displayOrder } = store.plan;
+  const display = useMemo(() => {
+    if (!displayOrder?.length) return assets;
+    const order = new Map(displayOrder.map((id, i) => [id, i]));
+    return [...assets].sort(
+      (a, b) =>
+        (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size),
+    );
+  }, [assets, displayOrder]);
   const mode = overflowMode(store.plan);
   const hasRegular = assets.some((a) => nisaBucket(a.account) === "regular");
   function setAssets(f: (previous: Asset[]) => Asset[]) {
@@ -263,7 +282,8 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     store.edit((p) => ({
       ...p,
       autoLimitNisa: value !== "strict",
-      taxableOverflow: value === "taxable" || value === "growth-taxable",
+      taxableOverflow: value === "taxable" || value.endsWith("-taxable"),
+      regularOverflow: value === "regular" || value === "regular-taxable",
       growthOverflow: value === "growth" || value === "growth-taxable",
     }));
   }
@@ -274,13 +294,14 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     view: "balance",
   });
   const hasNisa = assets.some((a) => nisaBucket(a.account));
-  const result = useMemo(
+  const calculated = useMemo(
     () =>
       calculatePortfolio(input, assets, {
         withdrawals,
         autoLimitNisa,
         taxableOverflow,
         growthOverflow,
+        regularOverflow,
         nisaOpening: hasNisa ? nisaOpening : undefined,
       }),
     [
@@ -292,13 +313,27 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       autoLimitNisa,
       taxableOverflow,
       growthOverflow,
+      regularOverflow,
     ],
   );
-  const availableAssets = withOverflowAccounts(
-    assets,
-    mode,
-    result.ok ? result.assets : undefined,
+  // 表示順だけを変更する場合は再計算しない。売買の優先順位と残高は登録時のIDで維持する。
+  const availableAssets = useMemo(
+    () =>
+      withOverflowAccounts(
+        display,
+        mode,
+        calculated.ok ? calculated.assets : undefined,
+      ),
+    [display, mode, calculated],
   );
+  const result = useMemo(() => {
+    if (!calculated.ok || display === assets) return calculated;
+    const byId = new Map(calculated.assets.map((a) => [a.id, a]));
+    return {
+      ...calculated,
+      assets: availableAssets.map((a) => byId.get(a.id)!),
+    };
+  }, [calculated, display, assets, availableAssets]);
   const errors = result.ok ? {} : result.shared;
   const [editingYears, setEditingYears] = useState(false);
   useEffect(() => {
@@ -315,9 +350,33 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     Number(input.years.normalize("NFKC")) === 100 &&
     monthValid &&
     extraMonths === 0;
+  const [range, setRange] = useState({ from: "", until: "" });
+  const last = result.ok ? result.yearMonth : "";
+  const canZoom = result.ok && result.rows.length > 12;
+  const from =
+    canZoom && range.from >= input.startMonth && range.from <= last
+      ? range.from
+      : input.startMonth;
+  const until =
+    canZoom && range.until >= from && range.until <= last ? range.until : last;
+  const events = useMemo(
+    () =>
+      result.ok
+        ? timeline(store.plan).filter((e) => e.month <= result.yearMonth)
+        : [],
+    [result, store.plan],
+  );
   const trend = useMemo(
-    () => (result.ok ? buildTrend(result, detailId, net) : null),
-    [result, detailId, net],
+    () =>
+      result.ok
+        ? buildTrend(result, detailId, net, {
+            from,
+            until,
+            calendar: events,
+            goal,
+          })
+        : null,
+    [result, detailId, net, from, until, events, goal],
   );
   const { end } = readPeriod(input.startMonth, input.years, input.months);
   const firstStep =
@@ -360,8 +419,20 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     assets.some((a) => a.id === editingAsset) || editingAsset === ""
       ? editingAsset
       : assets[0]?.id;
-  function addAsset() {
-    const asset = newAsset(assets.length + 1);
+  function moveAsset(i: number, delta: number) {
+    const ids = display.map((a) => a.id);
+    ids.splice(i + delta, 0, ...ids.splice(i, 1));
+    store.edit((p) => ({ ...p, displayOrder: ids }));
+  }
+  function addAsset(source?: Asset) {
+    const asset = source
+      ? {
+          ...source,
+          id: crypto.randomUUID(),
+          name: source.name + " のコピー",
+          events: source.events.map((e) => ({ ...e, id: crypto.randomUUID() })),
+        }
+      : newAsset(assets.length + 1);
     setEditingAsset(asset.id);
     setAssets((previous) => [...previous, asset]);
     requestAnimationFrame(() =>
@@ -376,10 +447,11 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     )
       return;
     store.endFieldEdit();
-    store.edit((p) => ({ ...newPlan(), id: p.id }));
+    store.edit((p) => ({ ...newPlan(p.name), id: p.id }));
     setDetailId("");
     setTransactionMonth("");
     setNet(false);
+    setRange({ from: "", until: "" });
     setMonthly({ open: false, year: 1, view: "balance" });
 
     setEditingAsset(null);
@@ -387,7 +459,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
   }
   const single = assets.length === 1;
   const addButton = (
-    <button className="text-button" type="button" onClick={addAsset}>
+    <button className="text-button" type="button" onClick={() => addAsset()}>
       <Plus />
       資産を追加
     </button>
@@ -510,13 +582,12 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
         <select
           aria-label="NISA枠を超えた分"
           value={
-            hasRegular
-              ? mode
-              : mode === "growth"
-                ? "skip"
-                : mode === "growth-taxable"
-                  ? "taxable"
-                  : mode
+            (mode.startsWith("growth") && !hasRegular) ||
+            (mode.startsWith("regular") && !hasGrowth)
+              ? taxableOverflow
+                ? "taxable"
+                : "skip"
+              : mode
           }
           onChange={(e) => setOverflow(e.target.value)}
         >
@@ -529,13 +600,26 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
               </option>
             </>
           )}
+          {hasGrowth && (
+            <>
+              <option value="regular">つみたて投資枠 → 残りは見送り</option>
+              <option value="regular-taxable">
+                つみたて投資枠 → 残りは課税口座
+              </option>
+            </>
+          )}
           <option value="taxable">直接、課税口座で購入</option>
           <option value="strict">試算を止めて確認する</option>
         </select>
       </label>
+      {regularOverflow && autoLimitNisa && hasGrowth && (
+        <p className="hint">
+          両枠の対象商品を想定し、成長枠を超えた定期積立だけをつみたて枠で購入します。一括投資は対象外です。
+        </p>
+      )}
       {growthOverflow && autoLimitNisa && hasRegular && (
         <p className="hint">
-          両枠の対象商品を想定し、毎年つみたて投資枠から使います。
+          両枠の対象商品を想定し、つみたて枠に入りきらない積立分を成長枠で買います。
         </p>
       )}
     </div>
@@ -550,6 +634,25 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       <main className="page-width" onBlur={store.endFieldEdit}>
         <div className="workspace">
           <div className="controls" id="inputs">
+            <div className="edit-actions">
+              {store.library.plans.length > 1 && <span>{store.plan.name}</span>}
+              <button
+                type="button"
+                disabled={!store.canUndo}
+                onClick={store.undo}
+              >
+                <Undo2 />
+                1つ前に戻す
+              </button>
+              <button
+                type="button"
+                disabled={!store.canRedo}
+                onClick={store.redo}
+              >
+                <Redo2 />
+                やり直す
+              </button>
+            </div>
             {!single && (
               <section
                 className="panel conditions"
@@ -570,7 +673,8 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                 </h2>
                 {single ? backToResults : addButton}
               </div>
-              {assets.map((asset, index) => (
+              {!single && <ContributionTotal assets={assets} />}
+              {display.map((asset, index) => (
                 <EditorRow
                   key={asset.id}
                   single={assets.length === 1}
@@ -581,7 +685,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                   invalid={!result.ok && result.errors.has(asset.id)}
                   title={
                     <>
-                      {index + 1}. {asset.name || "名前未入力"}・{asset.account}
+                      {asset.name || "名前未入力"}・{asset.account}
                     </>
                   }
                   detail={
@@ -603,6 +707,10 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                     nisaOptions={single ? nisaOptions : undefined}
                     assets={availableAssets}
                     index={index}
+                    position={index}
+                    count={assets.length}
+                    onCopy={() => addAsset(asset)}
+                    onMove={(delta) => moveAsset(index, delta)}
                     startMonth={input.startMonth}
                     endMonth={endMonth}
                     errors={result.ok ? undefined : result.errors.get(asset.id)}
@@ -621,9 +729,15 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                                 `「${asset.name}」とその予定を削除しますか？`,
                               )
                             ) {
-                              setAssets((previous) =>
-                                previous.filter((item) => item.id !== asset.id),
-                              );
+                              store.edit((p) => ({
+                                ...p,
+                                assets: p.assets.filter(
+                                  (item) => item.id !== asset.id,
+                                ),
+                                displayOrder: p.displayOrder?.filter(
+                                  (id) => id !== asset.id,
+                                ),
+                              }));
                             }
                           }
                         : undefined
@@ -685,7 +799,43 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                       onAsset={setDetailId}
                       onNet={setNet}
                     />
-                    <KeyFigures result={result} />
+                    <KeyFigures result={result} asset={trend.selected} />
+                    {canZoom && (
+                      <details className="chart-range">
+                        <summary>
+                          グラフの表示期間
+                          {from !== input.startMonth || until !== last
+                            ? "（" + from + " 〜 " + until + "）"
+                            : ""}
+                        </summary>
+                        <YearMonthField
+                          label="グラフ開始年月"
+                          min={input.startMonth}
+                          max={last}
+                          value={from}
+                          onChange={(v) =>
+                            setRange({
+                              from: v,
+                              until: v > until ? last : until,
+                            })
+                          }
+                        />
+                        <YearMonthField
+                          label="グラフ終了年月"
+                          min={from}
+                          max={last}
+                          value={until}
+                          onChange={(v) => setRange({ from, until: v })}
+                        />
+                        <button
+                          className="text-button"
+                          type="button"
+                          onClick={() => setRange({ from: "", until: "" })}
+                        >
+                          全期間に戻す
+                        </button>
+                      </details>
+                    )}
                     <MonthlyTable
                       display={monthly}
                       onDisplay={(patch) =>
@@ -697,6 +847,10 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                           : (trend.selected?.rows ?? result.rows)
                       }
                     />
+                    {(result.rows.length > 1 || result.nisa.length > 0) && (
+                      <Yearly result={result} asset={trend.selected} />
+                    )}
+                    <Calendar items={events} />
                   </section>
                   <a className="mobile-link edit-jump" href="#inputs">
                     条件を編集
@@ -727,9 +881,37 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                     <GoalCard
                       result={result}
                       goal={goal}
-                      onGoal={(goal) => store.edit((p) => ({ ...p, goal }))}
-                    />
+                      onGoal={(goal) => {
+                        store.edit((p) => ({ ...p, goal }));
+                        if (goal.yen) {
+                          setDetailId("");
+                          setNet(goal.basis === "afterTax");
+                        }
+                      }}
+                    >
+                      <GoalSolver
+                        plan={store.plan}
+                        result={result}
+                        apply={(id, n) =>
+                          setAssets((prev) =>
+                            prev.map((a) =>
+                              a.id === id ? { ...a, monthlyYen: String(n) } : a,
+                            ),
+                          )
+                        }
+                      />
+                    </GoalCard>
                   </div>
+                  <section className="panel extra-results">
+                    <AssetComparison result={result} />
+                    <Inflation
+                      plan={store.plan}
+                      result={result}
+                      onChange={(inflation) =>
+                        store.edit((p) => ({ ...p, inflation }))
+                      }
+                    />
+                  </section>
                   <BalanceDetails result={result} />
                   <section className="panel references">
                     <PolicyDetails />
@@ -770,7 +952,11 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
         </p>
       </main>
       {result.ok && trend && (
-        <PrintReport plan={store.plan} result={result} trend={trend} />
+        <PrintReport
+          plan={{ ...store.plan, assets: display }}
+          result={result}
+          trend={trend}
+        />
       )}
     </>
   );

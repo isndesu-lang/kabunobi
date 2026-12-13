@@ -166,6 +166,8 @@ export default function SettlementDetails({
                   <br />
                   {[
                     a.amount.gt(0) && yen(a.amount) + "を購入",
+                    a.regular.gt(0) &&
+                      "つみたて投資枠で" + yen(a.regular) + "を購入",
                     a.growth.gt(0) && "成長投資枠で" + yen(a.growth) + "を購入",
                     a.taxable.gt(0) && "課税口座で" + yen(a.taxable) + "を購入",
                     a.skipped.gt(0) && shortageYen(a.skipped) + "を見送り",

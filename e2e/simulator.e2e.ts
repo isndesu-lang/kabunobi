@@ -7,7 +7,7 @@ const assetName = (page: Page) =>
   page.getByLabel("資産名", { exact: true }).first();
 async function rename(page: Page, name: string) {
   if (!(await assetName(page).isVisible()))
-    await page.getByText("資産名・購入時期", { exact: true }).click();
+    await page.getByText("資産名・購入時期・複製", { exact: true }).click();
   await assetName(page).fill(name);
 }
 async function month(page: Page, label: string, year: string, m: string) {
@@ -738,7 +738,9 @@ test("旧版の複数プランを消さずに自動保存し、以前のデー�
   await rename(page, "現在の入力");
   await saved(page);
   await backup(page);
-  await expect(page.getByText(/旧プラン/)).toBeVisible();
+  await expect(
+    page.locator(".restore-list").getByText(/旧プラン/),
+  ).toBeVisible();
   await click(page, "開く");
   await expect(assetName(page)).toHaveValue("以前の資産");
   await saved(page);
@@ -754,9 +756,9 @@ test("初回は積立欄へ移動でき、連続入力を1回で戻せる。試�
   await page.goto("/");
   const input = page.getByLabel("毎月の積立額（円）");
   const undo = page.getByRole("button", { name: "1つ前に戻す" });
-  await expect(page.locator("header .edit-actions button")).toHaveText([
+  await expect(page.locator(".controls .edit-actions button")).toHaveText([
     "1つ前に戻す",
-    "入力をすべて消す",
+    "やり直す",
   ]);
   await expect(undo).toBeDisabled();
   await click(page, "毎月3万円・年5％・20年で試す");
@@ -934,9 +936,11 @@ test("枠超過分を課税口座へ振り分け、再読込、初期化と取�
   await page.getByLabel("実行月", { exact: true }).selectOption("5");
   await page.getByLabel("売却額（税引前）（円）").fill("3000");
   page.once("dialog", (d) => d.dismiss());
+  await click(page, "保存・印刷");
   await click(page, "入力をすべて消す");
   await expect(page.locator(".total-value")).toHaveText("2,997,000円");
   page.once("dialog", (d) => d.accept());
+  await click(page, "保存・印刷");
   await click(page, "入力をすべて消す");
   await expect(page.locator(".total-value")).toHaveText("0円");
   await click(page, "1つ前に戻す");
@@ -1142,7 +1146,88 @@ test("税引後に1万円を下回っても縦軸の目盛と単位を固定し�
   ]);
 });
 
-test("税引後と個別資産の選択を印刷に反映し、全体の損益を変えない", async ({
+test("毎月のつみたてとボーナスの成長枠購入を分けて保存し、年間使用額を確認できる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await month(page, "運用開始", "2039", "1");
+  await page.getByLabel("口座区分").selectOption("NISAつみたて投資枠");
+  await page.getByLabel("毎月の積立額（円）").fill("100000");
+  await click(page, "ボーナス月に成長枠で一括投資");
+  await expect(page.getByLabel("内容", { exact: true })).toHaveValue("lumpSum");
+  await page.getByLabel("適用月", { exact: true }).selectOption("6");
+  await page.getByLabel("一括投資額（円）").fill("500000");
+  await saved(page);
+  await page.reload();
+  await expect(page.locator(".total-value")).toHaveText("1,700,000円");
+  await page.getByText("年ごとの推移・NISA使用額").click();
+  await expect(
+    page.locator(".yearly table").last().locator("tbody td"),
+  ).toHaveText(["1,200,000円", "500,000円"]);
+  await page.getByText(/全資産の予定（1件）/).click();
+  await expect(page.locator(".timeline li")).toContainText("2039年6月");
+});
+
+test("積立額の逆算を反映して複数操作を戻し、別プランと比較する", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const goal = page.getByLabel("目標資産額（円）");
+  await goal.fill("1200000");
+  await page.getByText("必要な積立額を逆算").click();
+  await click(page, "必要額を計算");
+  await click(page, "この積立額を反映");
+  const amount = page.getByLabel("毎月の積立額（円）");
+  await expect(amount).toHaveValue("100000");
+  await click(page, "1つ前に戻す");
+  await click(page, "1つ前に戻す");
+  await expect(goal).toHaveValue("");
+  await click(page, "やり直す");
+  await click(page, "やり直す");
+  await expect(amount).toHaveValue("100000");
+  await click(page, "保存・印刷");
+  await page.getByText(/プランを保存・比較/).click();
+  await click(page, "コピーを作る");
+  await amount.fill("110000");
+  await click(page, "保存・印刷");
+  await page.getByText(/プランを保存・比較/).click();
+  await expect(page.locator(".plan-tools")).toContainText(
+    "全売却後の差（編集中 − 比較先） 120,000円",
+  );
+});
+
+test("成長枠からつみたて枠に振り分け、複製後に表示順だけを入れ替える", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await month(page, "運用開始", "2039", "1");
+  await page.getByLabel("口座区分").selectOption("NISA成長投資枠");
+  await page.getByLabel("毎月の積立額（円）").fill("350000");
+  await page.getByLabel("NISA枠を超えた分").selectOption("regular-taxable");
+  await expect(page.locator(".total-value")).toHaveText("4,200,000円");
+  await rename(page, "先に購入");
+  await click(page, "この資産を複製");
+  await page.getByLabel("想定年利（%）").last().fill("10");
+  const total = await page.locator(".total-value").innerText();
+  await click(page, "上へ移動");
+  await expect(
+    page.getByLabel("グラフ・明細の対象").locator("option").nth(1),
+  ).toContainText("のコピー");
+  await expect(
+    page.getByRole("button", { name: /^先に購入/ }).first(),
+  ).toContainText("のコピー");
+  await expect(page.locator(".total-value")).toHaveText(total);
+  await saved(page);
+  await page.reload();
+  await expect(page.getByLabel("NISA枠を超えた分")).toHaveValue(
+    "regular-taxable",
+  );
+  await expect(
+    page.getByRole("button", { name: /^先に購入/ }).first(),
+  ).toContainText("のコピー");
+});
+
+test("税引後と個別資産の選択を印刷に反映し、選択した資産の元本を表示する", async ({
   page,
 }) => {
   await page.goto("/");
@@ -1155,6 +1240,7 @@ test("税引後と個別資産の選択を印刷に反映し、全体の損益�
   await click(page, "税引後");
   const labels = await page.locator(".projection .chart-key").textContent();
   const figures = await page.locator(".key-figures dd").allTextContents();
+  expect(figures[0]).toBe("1,000,000円");
   await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
   await page.emulateMedia({ media: "print" });
   const report = page.locator(".print-report");

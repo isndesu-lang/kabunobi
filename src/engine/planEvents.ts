@@ -17,6 +17,7 @@ export interface PlanEvent {
   month: string;
   // 停止の最終月。未指定は従来どおり、再開または月額変更まで停止。
   endMonth?: string;
+  growthPurchase?: boolean;
   kind: EventKind;
   value: string;
 }

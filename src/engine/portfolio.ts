@@ -67,17 +67,20 @@ interface NisaOptions {
   autoLimitNisa?: boolean;
   taxableOverflow?: boolean;
   growthOverflow?: boolean;
+  regularOverflow?: boolean;
 }
 
 export function overflowMode(options: NisaOptions) {
   if (!options.autoLimitNisa) return "strict";
+  if (options.regularOverflow)
+    return options.taxableOverflow ? "regular-taxable" : "regular";
   if (options.growthOverflow)
     return options.taxableOverflow ? "growth-taxable" : "growth";
   return options.taxableOverflow ? "taxable" : "skip";
 }
 
 type OverflowMode = ReturnType<typeof overflowMode>;
-type Destination = "growth" | "taxable";
+type Destination = "regular" | "growth" | "taxable";
 function destinations(
   mode: OverflowMode,
   bucket: ReturnType<typeof nisaBucket>,
@@ -86,11 +89,13 @@ function destinations(
   const targets: Destination[] = [];
   if (bucket === "regular" && (mode === "growth" || mode === "growth-taxable"))
     targets.push("growth");
-  if (mode === "taxable" || mode === "growth-taxable") targets.push("taxable");
+  if (bucket === "growth" && (mode === "regular" || mode === "regular-taxable"))
+    targets.push("regular");
+  if (mode === "taxable" || mode.endsWith("-taxable")) targets.push("taxable");
   return targets;
 }
 const overflowId = (id: string, mode: Destination) =>
-  (mode === "growth" ? "nisa-growth:" : "nisa-overflow:") + id;
+  (mode === "taxable" ? "nisa-overflow:" : "nisa-" + mode + ":") + id;
 
 // 保存するのは方針だけ。振り分け先は元の資産と同じ年利で、取得額と売却は別管理。
 export function withOverflowAccounts(
@@ -98,19 +103,37 @@ export function withOverflowAccounts(
   mode: OverflowMode,
   included?: readonly { id: string }[],
 ) {
-  if (mode === "skip" || mode === "strict") return assets;
-  const extra = assets.flatMap((a) =>
-    destinations(mode, nisaBucket(a.account)).map((target): Asset => ({
+  const extra = assets.flatMap((a) => {
+    const bucket = nisaBucket(a.account);
+    const targets = destinations(mode, bucket);
+    if (
+      bucket === "regular" &&
+      !targets.includes("growth") &&
+      a.events.some((e) => e.kind === "lumpSum" && e.growthPurchase)
+    )
+      targets.unshift("growth");
+    return targets.map((target): Asset => ({
       id: overflowId(a.id, target),
-      name: a.name + (target === "growth" ? "・成長枠分" : "・枠超過分"),
-      account: target === "growth" ? "NISA成長投資枠" : "課税口座",
+      name:
+        a.name +
+        (target === "growth"
+          ? "・成長枠分"
+          : target === "regular"
+            ? "・つみたて枠分"
+            : "・枠超過分"),
+      account:
+        target === "growth"
+          ? "NISA成長投資枠"
+          : target === "regular"
+            ? "NISAつみたて投資枠"
+            : "課税口座",
       initialYen: "0",
       monthlyYen: "0",
       annualPercent: a.annualPercent,
       events: a.events.filter((e) => e.kind === "rate"),
       fundingCashId: a.fundingCashId,
-    })),
-  );
+    }));
+  });
   if (!included) return [...assets, ...extra];
   const visible = new Set(included.map((a) => a.id));
   return [...assets, ...extra.filter((a) => visible.has(a.id))];
@@ -161,6 +184,7 @@ export interface NisaAdjustment {
   amount: Decimal;
   skipped: Decimal;
   growth: Decimal;
+  regular: Decimal;
   taxable: Decimal;
   reason: string;
 }
@@ -256,7 +280,7 @@ function fundPurchases(
   adjustments: NisaAdjustment[],
 ) {
   const debits = new Map<string, Decimal>();
-  // 同月は一括を先に、同種は画面の資産順。購入できない分は次の資産が使える。
+  // 同月は一括を先に、同種は登録順（表示順には依存しない）。購入できない分は次の資産が使える。
   for (const kind of ["lumpSum", "contribution"] as const) {
     for (const p of positions) {
       const requested = p.flows[kind];
@@ -277,8 +301,17 @@ function fundPurchases(
       }
       let amount = funded;
       let redirected = zero;
-      if (p.bucket && funded.gt(0)) {
-        const purchase = ledger.purchase(p.bucket, funded, mode !== "strict");
+      // 一括投資は成長枠で直接購入し、つみたて枠に流さない。
+      const buyer =
+        p.bucket === "regular" && kind === "lumpSum"
+          ? byId.get(overflowId(p.id, "growth"))!
+          : p;
+      if (buyer.bucket && funded.gt(0)) {
+        const purchase = ledger.purchase(
+          buyer.bucket,
+          funded,
+          mode !== "strict",
+        );
         if (!purchase.ok)
           return {
             ok: false as const,
@@ -288,16 +321,17 @@ function fundPurchases(
         amount = purchase.amount;
         if (purchase.skipped.gt(0)) {
           let remaining = purchase.skipped;
-          const allocations = { growth: zero, taxable: zero };
-          for (const target of destinations(mode, p.bucket)) {
+          const allocations = { regular: zero, growth: zero, taxable: zero };
+          for (const target of destinations(mode, buyer.bucket)) {
+            if (kind === "lumpSum" && target === "regular") continue;
             if (remaining.isZero()) break;
             const extra = byId.get(overflowId(p.id, target))!;
             let allocated = remaining;
-            if (target === "growth") {
+            if (target !== "taxable") {
               // 同じ台帳を使い、他の資産で使用済みの年間枠・総枠も差し引く。
-              const growth = ledger.purchase("growth", remaining, true);
-              if (!growth.ok) return growth;
-              allocated = growth.amount;
+              const next = ledger.purchase(target, remaining, true);
+              if (!next.ok) return next;
+              allocated = next.amount;
             }
             allocations[target] = allocated;
             remaining = remaining.minus(allocated);
@@ -315,7 +349,7 @@ function fundPurchases(
           }
           adjustments.push({
             yearMonth,
-            asset: p.id,
+            asset: buyer.id,
             kind,
             amount,
             skipped: remaining,
@@ -324,14 +358,15 @@ function fundPurchases(
           });
         }
       }
-      p.flows[kind] = amount;
+      if (buyer !== p) p.flows[kind] = zero;
+      buyer.flows[kind] = amount;
       if (!source) continue;
       debits.set(source.id, used.plus(amount).plus(redirected));
       if (amount.isZero() && funded.eq(requested) && redirected.gt(0)) continue;
       log.push({
         yearMonth,
         source: source.id,
-        asset: p.id,
+        asset: buyer.id,
         kind,
         amount,
         shortage: requested.minus(funded),
@@ -410,7 +445,7 @@ export function calculatePortfolio(
       const reason =
         cash && e.kind === "rate" && !readRate(e.value)?.isZero()
           ? "現金の年利は0%です。"
-          : bucket === "regular" && e.kind === "lumpSum"
+          : bucket === "regular" && e.kind === "lumpSum" && !e.growthPurchase
             ? "つみたて投資枠は定期積立のみ対象です。"
             : "";
       if (reason) {
@@ -571,6 +606,8 @@ export function calculatePortfolio(
   const last = rows[rows.length - 1]!;
   // 振り分けがない口座は表示しない。既に売却元・補充元に指定した口座は残す。
   const referenced = new Set([
+    ...nisaAdjustments.map((a) => a.asset),
+    ...cashPurchases.map((p) => p.asset),
     ...(options.withdrawals ?? []).flatMap((r) =>
       r.sources.map((s) => s.assetId),
     ),

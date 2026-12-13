@@ -2,12 +2,19 @@ import { useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
 import { AmountField, RangeField } from "./InputFields";
 import { readRate } from "./engine/planInputs";
+import { readBaseYen } from "./engine/planInputs";
+import { zero } from "./engine/monthly";
+import { yen } from "./settlementDisplay";
 import { assetColor } from "./settlementDisplay";
 import EventEditor from "./EventEditor";
 import { SourceEditor } from "./WithdrawalEditor";
 import { accounts, type Asset, type AssetErrors } from "./engine/portfolio";
 
 interface Props {
+  onCopy: () => void;
+  onMove: (delta: number) => void;
+  count: number;
+  position: number;
   asset: Asset;
   periodFields?: ReactNode;
   timingFields?: ReactNode;
@@ -21,7 +28,32 @@ interface Props {
   onRemove?: () => void;
 }
 
+export function ContributionTotal({ assets }: { assets: readonly Asset[] }) {
+  let total = zero,
+    external = zero;
+  for (const a of assets) {
+    const amount = readBaseYen(a.monthlyYen);
+    if (!amount) return null;
+    if (a.account !== "現金") total = total.plus(amount);
+    if (a.account === "現金" || !a.fundingCashId)
+      external = external.plus(amount);
+  }
+  return (
+    <div className="monthly-budget">
+      毎月の積立設定 <b>{yen(total)}</b>
+      {!external.eq(total) && (
+        <small>外部からの入金（現金を含む） {yen(external)}</small>
+      )}
+      <small>予定変更・枠調整前。購入の優先順は登録順です。</small>
+    </div>
+  );
+}
+
 export default function AssetEditor({
+  onCopy,
+  onMove,
+  count,
+  position,
   asset,
   periodFields,
   timingFields,
@@ -35,6 +67,33 @@ export default function AssetEditor({
   onRemove,
 }: Props) {
   const cash = asset.account === "現金";
+  const tools = (
+    <div className="asset-tools">
+      <button type="button" className="text-button" onClick={onCopy}>
+        この資産を複製
+      </button>
+      {count > 1 && (
+        <>
+          <button
+            type="button"
+            className="text-button"
+            disabled={!position}
+            onClick={() => onMove(-1)}
+          >
+            上へ移動
+          </button>
+          <button
+            type="button"
+            className="text-button"
+            disabled={position === count - 1}
+            onClick={() => onMove(1)}
+          >
+            下へ移動
+          </button>
+        </>
+      )}
+    </div>
+  );
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const rate = readRate(asset.annualPercent);
@@ -87,6 +146,7 @@ export default function AssetEditor({
         <>
           <AmountField
             label="想定年利"
+            labelNote="信託報酬・手数料控除後"
             annualRate
             value={asset.annualPercent}
             unit="%"
@@ -250,13 +310,15 @@ export default function AssetEditor({
           open={advancedOpen || !!errors?.name}
           onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
         >
-          <summary>資産名・購入時期</summary>
+          <summary>資産名・購入時期・複製</summary>
           {nameField}
           {timingFields}
+          {tools}
         </details>
       )}
       <EventEditor
         cash={cash}
+        regular={asset.account === "NISAつみたて投資枠"}
         events={asset.events}
         errors={errors?.events}
         startMonth={startMonth}
@@ -264,6 +326,7 @@ export default function AssetEditor({
         onChange={(events) => onEdit({ events })}
       />
       {errors?.balance && <p className="error">{errors.balance}</p>}
+      {onRemove && tools}
     </fieldset>
   );
 }

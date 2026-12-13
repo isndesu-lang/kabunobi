@@ -46,9 +46,23 @@
         <p>
           株式・投資信託の積立と取り崩しを月ごとに試算できます。NISAと課税口座の資産推移や、売却時の税額と手取りを確認できます。
         </p>
-        <noscript>試算にはJavaScriptを有効にしてください。</noscript>
+        <noscript
+          >ブラウザでJavaScriptを有効にしてから、このページを再読み込みしてください。</noscript
+        >
+        <p id="loading-failed" hidden role="alert">
+          試算画面を読み込めません。通信状況を確認して<a href="./">再読み込み</a
+          >してください。保存した入力を残すため、サイトデータは消さずにお試しください。
+        </p>
       </main>
     </div>
+    <script>
+      function showLoadingIssue() {
+        const notice = document.getElementById("loading-failed");
+        if (notice) notice.hidden = false;
+      }
+      window.addEventListener("error", showLoadingIssue, true);
+      window.setTimeout(showLoadingIssue, 12000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

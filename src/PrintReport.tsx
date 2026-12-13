@@ -82,6 +82,12 @@ export default function PrintReport({
       <section className="print-trend">
         <h2>
           資産推移
+          {(trend.months[0] !== result.rows[0]!.yearMonth ||
+            trend.months.at(-1) !== result.yearMonth) && (
+            <span>
+              （{trend.months[0]}〜{trend.months.at(-1)}）
+            </span>
+          )}
           {result.assets.length > 1 && (
             <span>
               {" "}
@@ -96,7 +102,7 @@ export default function PrintReport({
           trend={trend}
           printHeight={hasNotices ? 185 : compact ? 229 : 282}
         />
-        <KeyFigures result={result} />
+        <KeyFigures result={result} asset={trend.selected} />
       </section>
       <section className="reporting">
         <Breakdown result={result} />
@@ -131,7 +137,7 @@ export default function PrintReport({
               <td>
                 {i < plan.assets.length
                   ? amount(a.monthlyYen.trim() || "0")
-                  : "枠超過分"}
+                  : "別枠で購入"}
               </td>
               <td>{rateLabel(a.annualPercent)}</td>
               <td>{yen(result.assets[i]!.balance)}</td>
@@ -160,7 +166,10 @@ export default function PrintReport({
           )}
           {a.events.map((e) => (
             <p key={e.id}>
-              {e.month} {a.name} {eventNames[e.kind]}{" "}
+              {e.month} {a.name} {eventNames[e.kind]}
+              {e.growthPurchase && a.account === "NISAつみたて投資枠"
+                ? "（成長投資枠）"
+                : ""}{" "}
               {e.kind === "pause"
                 ? e.endMonth
                   ? e.endMonth + "まで"

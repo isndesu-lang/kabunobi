@@ -9,6 +9,16 @@ function durationLabel(months: number) {
   const remainder = months % 12;
   return (years ? `${years}年` : "") + (remainder ? `${remainder}か月` : "");
 }
+function inMan(value: Decimal) {
+  if (value.lt(10000)) return null;
+  const n = value.div(10000);
+  return (
+    <small className="man-amount">
+      {n.isInteger() ? "" : "約"}
+      {n.toDecimalPlaces(1).toNumber().toLocaleString("ja-JP")}万円
+    </small>
+  );
+}
 
 function Gain({
   value,
@@ -50,10 +60,11 @@ function Notices({
   const totals = result.nisaAdjustments.reduce(
     (sum, a) => ({
       growth: sum.growth.plus(a.growth),
+      regular: sum.regular.plus(a.regular),
       taxable: sum.taxable.plus(a.taxable),
       skipped: sum.skipped.plus(a.skipped),
     }),
-    { growth: zero, taxable: zero, skipped: zero },
+    { regular: zero, growth: zero, taxable: zero, skipped: zero },
   );
   function detail(month: string) {
     return (
@@ -80,6 +91,21 @@ function Notices({
             {yen(short.target)}に対して{yen(short.target.minus(short.shortage))}
             です。
           </span>
+          {(["gross", "net"] as const).map((unit) => {
+            const total = result.records.reduce(
+              (sum, r) =>
+                !r.reserve && r.unit === unit ? sum.plus(r.shortage) : sum,
+              zero,
+            );
+            return (
+              total.gt(0) && (
+                <span key={unit}>
+                  期間中の不足合計（{unit === "net" ? "手取り" : "売却・出金"}）{" "}
+                  {shortageYen(total)}
+                </span>
+              )
+            );
+          })}
           {detail(short.yearMonth)}
         </p>
       )}
@@ -102,6 +128,8 @@ function Notices({
           </b>
           期間中の超過分は
           {[
+            totals.regular.gt(0) &&
+              "つみたて投資枠で" + shortageYen(totals.regular) + "購入",
             totals.growth.gt(0) &&
               "成長投資枠で" + shortageYen(totals.growth) + "購入",
             totals.taxable.gt(0) &&
@@ -147,6 +175,7 @@ export function Summary({
             {amount}
             <span>円</span>
           </div>
+          {inMan(result.balance)}
         </div>
         {!same && (
           <div className="after-tax">
@@ -157,6 +186,7 @@ export function Summary({
               {netAmount}
               <span>円</span>
             </strong>
+            {inMan(result.afterTax)}
           </div>
         )}
       </div>
@@ -165,17 +195,34 @@ export function Summary({
   );
 }
 
-export function KeyFigures({ result }: { result: Projection }) {
-  const same = result.gain.round().eq(result.gainAfterSale.round());
+export function KeyFigures({
+  result,
+  asset,
+}: {
+  result: Projection;
+  asset?: Projection["assets"][number];
+}) {
+  const shown = asset ?? result;
+  const net = asset
+    ? asset.gain.minus(asset.tax).minus(asset.balance.minus(asset.afterTax))
+    : result.gainAfterSale;
+  const same = shown.gain.round().eq(net.round());
   return (
-    <dl className="key-figures">
-      <div>
-        <dt>累計投資元本</dt>
-        <dd>{yen(result.principal)}</dd>
-      </div>
-      <Gain value={result.gain} basis={same ? undefined : "税引前"} />
-      {!same && <Gain value={result.gainAfterSale} basis="税引後" />}
-    </dl>
+    <>
+      {asset && (
+        <p className="selected-label">
+          {asset.name}（{asset.account}）の運用終了時
+        </p>
+      )}
+      <dl className="key-figures">
+        <div>
+          <dt>累計投資元本</dt>
+          <dd>{yen(shown.principal)}</dd>
+        </div>
+        <Gain value={shown.gain} basis={same ? undefined : "税引前"} />
+        {!same && <Gain value={net} basis="税引後" />}
+      </dl>
+    </>
   );
 }
 

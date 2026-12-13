@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { ChartDataset } from "chart.js";
 import {
   Chart,
@@ -20,7 +26,7 @@ import { isTaxable } from "./engine/portfolio";
 import { readYen } from "./engine/planInputs";
 import { yen, assetColor } from "./settlementDisplay";
 import { AmountField } from "./InputFields";
-import { japaneseMonth } from "./YearMonthField";
+import YearMonthField, { japaneseMonth } from "./YearMonthField";
 
 Chart.register(
   CategoryScale,
@@ -48,6 +54,10 @@ export function TrendChart({
     series,
     months,
     selected,
+    markers,
+    target,
+    reached,
+    goalBasis,
     axis: { scale, empty, suggestedMin, suggestedMax },
   } = trend;
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -70,15 +80,51 @@ export function TrendChart({
           borderWidth: i === 0 ? 3 : 2,
           borderDash: i ? [8, 5] : [],
           backgroundColor: i ? colors[i] : "rgba(0,110,104,0.065)",
-          pointBackgroundColor: colors[i],
+          pointBackgroundColor: (ctx) =>
+            !i && markers.has(months[ctx.dataIndex]!) ? "#7551ab" : colors[i],
           pointBorderColor: "#fff",
           pointBorderWidth: 1.5,
           pointRadius: (context) =>
-            context.dataIndex === months.length - 1 ? 4.2 : 0,
+            !i && markers.has(months[context.dataIndex]!)
+              ? 4
+              : context.dataIndex === months.length - 1
+                ? 4.2
+                : 0,
           pointHoverRadius: 5,
           clip: 6,
         })),
       },
+      plugins: target
+        ? [
+            {
+              id: "targetLine",
+              afterDatasetsDraw({ ctx, scales, chartArea }) {
+                const y = scales.y!.getPixelForValue(target.toNumber());
+                ctx.save();
+                ctx.strokeStyle = "#3465aa";
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.moveTo(chartArea.left, y);
+                ctx.lineTo(chartArea.right, y);
+                ctx.stroke();
+                const index = reached ? months.indexOf(reached) : -1;
+                if (index >= 0) {
+                  const x = scales.x!.getPixelForValue(index);
+                  ctx.beginPath();
+                  ctx.moveTo(x, y);
+                  ctx.lineTo(x, chartArea.bottom);
+                  ctx.stroke();
+                  ctx.fillStyle = "#3465aa";
+                  ctx.beginPath();
+                  ctx.arc(x, y, 4, 0, 2 * Math.PI);
+                  ctx.fill();
+                }
+                ctx.restore();
+              },
+            },
+          ]
+        : [],
       options: {
         maintainAspectRatio: false,
         responsive: !print,
@@ -139,6 +185,10 @@ export function TrendChart({
             bodySpacing: 6,
             callbacks: {
               title: (items) => japaneseMonth(items[0]!.label),
+              afterBody: (items) =>
+                (markers.get(items[0]!.label) ?? [])
+                  .map((s) => (s.length > 28 ? s.slice(0, 27) + "…" : s))
+                  .slice(0, 4),
               label: (context) =>
                 series[context.datasetIndex]!.label +
                 "  " +
@@ -149,7 +199,18 @@ export function TrendChart({
       },
     });
     return () => chart.destroy();
-  }, [months, series, print, scale, empty, suggestedMin, suggestedMax]);
+  }, [
+    months,
+    series,
+    print,
+    scale,
+    empty,
+    suggestedMin,
+    suggestedMax,
+    markers,
+    target,
+    reached,
+  ]);
   const title = (selected?.name ?? "総資産") + "の推移";
   return (
     <>
@@ -160,6 +221,17 @@ export function TrendChart({
             {s.label}
           </span>
         ))}
+        {markers.size > 0 && <span className="event-key">● 予定</span>}
+        {target && (
+          <span className="target-key">
+            ┄ 目標 {yen(target)}（
+            {goalBasis === "afterTax" ? "税引後" : "税引前"}）
+            {reached &&
+              (reached === "開始時"
+                ? "開始時に到達"
+                : japaneseMonth(reached) + "に到達")}
+          </span>
+        )}
         <span className="axis-unit">{scale === 1 ? "円" : "万円"}</span>
       </div>
       <div className="chart-wrap">
@@ -179,16 +251,33 @@ export function TrendChart({
 }
 
 export function Allocation({ result }: { result: Projection }) {
+  const [when, setWhen] = useState("end");
+  const [date, setDate] = useState("");
+  const selectedMonth = result.rows.findIndex((r) => r.yearMonth === date);
+  const index =
+    when === "start"
+      ? -1
+      : when === "month" && selectedMonth >= 0
+        ? selectedMonth
+        : result.rows.length - 1;
+  const amount = (a: Projection["assets"][number]) =>
+    index < 0 ? a.openingBalance : a.rows[index]!.balance;
+  const total = index < 0 ? result.openingBalance : result.rows[index]!.balance;
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (!canvas.current || result.balance.isZero()) return;
+    if (!canvas.current || total.isZero()) return;
     const chart = new Chart(canvas.current, {
       type: "doughnut",
       data: {
         labels: result.assets.map((a) => a.name),
         datasets: [
           {
-            data: result.assets.map((a) => a.balance.toNumber()),
+            data: result.assets.map((a) =>
+              (index < 0
+                ? a.openingBalance
+                : a.rows[index]!.balance
+              ).toNumber(),
+            ),
             backgroundColor: result.assets.map((_, i) => assetColor(i)),
             borderColor: "#fff",
             borderWidth: result.assets.length === 1 ? 0 : 2,
@@ -204,12 +293,39 @@ export function Allocation({ result }: { result: Projection }) {
       },
     });
     return () => chart.destroy();
-  }, [result]);
+  }, [result, index, total]);
   return (
     <section className="panel allocation" aria-label="資産構成比">
-      <h3>終了時の資産構成比</h3>
-      {result.balance.isZero() ? (
-        <p className="hint">終了時の総資産は0円です。</p>
+      <div className="panel-heading">
+        <h3>
+          {when === "start"
+            ? "開始時"
+            : when === "month"
+              ? japaneseMonth(result.rows[index]!.yearMonth)
+              : "終了時"}
+          の資産構成比
+        </h3>
+        <select
+          aria-label="構成比の時点"
+          value={when}
+          onChange={(e) => setWhen(e.target.value)}
+        >
+          <option value="start">開始時</option>
+          <option value="month">年月指定</option>
+          <option value="end">終了時</option>
+        </select>
+      </div>
+      {when === "month" && (
+        <YearMonthField
+          label="構成比の年月"
+          min={result.rows[0]!.yearMonth}
+          max={result.yearMonth}
+          value={result.rows[index]!.yearMonth}
+          onChange={setDate}
+        />
+      )}
+      {total.isZero() ? (
+        <p className="hint">この時点の総資産は0円です。</p>
       ) : (
         <div className="allocation-grid">
           <div className="ring">
@@ -227,10 +343,10 @@ export function Allocation({ result }: { result: Projection }) {
                     style={{ background: assetColor(i) }}
                   />
                   <strong>{a.name}</strong>
-                  <b>{a.balance.div(result.balance).times(100).toFixed(1)}%</b>
+                  <b>{amount(a).div(total).times(100).toFixed(1)}%</b>
                 </div>
                 <small>
-                  {a.account}・{yen(a.balance)}
+                  {a.account}・{yen(amount(a))}
                 </small>
               </li>
             ))}
@@ -245,7 +361,9 @@ export function GoalCard({
   result,
   goal,
   onGoal,
+  children,
 }: {
+  children?: ReactNode;
   result: Projection;
   goal: Goal;
   onGoal: (goal: Goal) => void;
@@ -286,7 +404,7 @@ export function GoalCard({
             value={Math.min(percent.toNumber(), 100)}
             aria-label="終了時の目標達成率"
           />
-          {percent.toFixed(1)}%
+          <span>終了時 {percent.toFixed(1)}%</span>
         </div>
       )}
       {goal.yen && (
@@ -295,6 +413,7 @@ export function GoalCard({
           {goalStatus(result, goal)}
         </p>
       )}
+      {children}
     </section>
   );
 }

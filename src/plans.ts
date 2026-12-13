@@ -17,6 +17,9 @@ export interface Plan {
   autoLimitNisa?: boolean;
   taxableOverflow?: boolean;
   growthOverflow?: boolean;
+  regularOverflow?: boolean;
+  displayOrder?: string[];
+  inflation?: string;
   goal: Goal;
 }
 export interface Library {
@@ -121,6 +124,8 @@ function validAsset(a: unknown) {
       (e) =>
         object(e) &&
         strings(e, ["month", "value"]) &&
+        (e.growthPurchase === undefined ||
+          (e.kind === "lumpSum" && typeof e.growthPurchase === "boolean")) &&
         (e.endMonth === undefined ||
           (e.kind === "pause" && typeof e.endMonth === "string")) &&
         choice(e.kind, [
@@ -181,7 +186,15 @@ function validPlan(p: unknown): p is Plan {
     (p.autoLimitNisa === undefined || typeof p.autoLimitNisa === "boolean") &&
     (p.taxableOverflow === undefined ||
       typeof p.taxableOverflow === "boolean") &&
-    (p.growthOverflow === undefined || typeof p.growthOverflow === "boolean")
+    (p.growthOverflow === undefined || typeof p.growthOverflow === "boolean") &&
+    (p.regularOverflow === undefined ||
+      typeof p.regularOverflow === "boolean") &&
+    !(p.regularOverflow && p.growthOverflow) &&
+    optionalStrings(p, ["inflation"]) &&
+    (p.displayOrder === undefined ||
+      (Array.isArray(p.displayOrder) &&
+        p.displayOrder.every((id) => typeof id === "string") &&
+        new Set(p.displayOrder).size === p.displayOrder.length))
   );
 }
 export function decodeLibrary(raw: string): Library {
