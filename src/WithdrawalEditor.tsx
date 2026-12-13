@@ -250,9 +250,22 @@ export default function WithdrawalEditor({
                   指定する金額の基準
                   <select
                     value={r.unit}
-                    onChange={(e) =>
-                      edit(r.id, { unit: e.target.value as Withdrawal["unit"] })
-                    }
+                    onChange={(e) => {
+                      const unit = e.target.value as Withdrawal["unit"];
+                      const basis =
+                        unit === "net" ? "税引後の手取り額" : "税引前の売却額";
+                      if (
+                        r.value.trim() &&
+                        !window.confirm(
+                          (rate ? "年率から計算した月額" : r.value + "円") +
+                            "を" +
+                            basis +
+                            "として再計算します。売却額や残高が変わる場合があります。変更しますか？",
+                        )
+                      )
+                        return;
+                      edit(r.id, { unit });
+                    }}
                   >
                     <option value="gross">売却額（税引前）</option>
                     <option value="net">手取り額（税引後）</option>

@@ -15,6 +15,7 @@ export interface Plan {
   nisaOpening: NisaOpening;
   // 旧版の保存データでは未指定。従来どおり超過時に確認する。
   autoLimitNisa?: boolean;
+  taxableOverflow?: boolean;
   goal: Goal;
 }
 export interface Library {
@@ -174,7 +175,8 @@ function validPlan(p: unknown): p is Plan {
     uniqueIds(p.withdrawals) &&
     p.withdrawals.every(validRule) &&
     validOpening(p.nisaOpening) &&
-    (p.autoLimitNisa === undefined || typeof p.autoLimitNisa === "boolean")
+    (p.autoLimitNisa === undefined || typeof p.autoLimitNisa === "boolean") &&
+    (p.taxableOverflow === undefined || typeof p.taxableOverflow === "boolean")
   );
 }
 export function decodeLibrary(raw: string): Library {

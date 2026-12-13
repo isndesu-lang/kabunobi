@@ -296,7 +296,7 @@ select[aria-invalid="true"] {
   align-items: center;
 }
 .header-inner {
-  min-height: 72px;
+  min-height: 64px;
   gap: 18px;
   justify-content: space-between;
 }
@@ -381,29 +381,38 @@ select[aria-invalid="true"] {
   gap: var(--gap);
   grid-template-columns: minmax(0, 1fr);
 }
+@media screen {
+  body:has(.workspace) {
+    background: #f2f5f7;
+    --navy: #152f46;
+    --brand: #1d526d;
+    --accent: #147d76;
+    --line: #d9e1e6;
+  }
+}
 .workspace {
-  grid-template-columns: clamp(346px, 30vw, 398px) minmax(0, 1fr);
+  grid-template-columns: clamp(352px, 30vw, 394px) minmax(0, 1fr);
   align-items: start;
-  gap: clamp(22px, 2.7vw, 36px);
+  gap: clamp(16px, 1.7vw, 24px);
 }
 .panel,
 .app-dialog {
   overflow-wrap: anywhere;
 }
 .controls {
-  gap: 19px;
+  gap: 16px;
+  --column: max(39%, min(135px, 42%));
 }
 .controls .panel {
-  background: #fafaf9;
+  background: white;
   padding: 0 var(--pad) 16px;
   border: 1px solid var(--line);
 }
 .controls .panel-heading {
-  margin: -1px calc(-1 * var(--pad) - 1px) 15px;
+  margin: 0 calc(-1 * var(--pad)) 15px;
   padding: 5px var(--pad);
   min-height: 42px;
-  background: #f0f1ee;
-  border-top: 2px solid #537582;
+  background: #e6edf1;
   border-bottom: 1px solid var(--line);
   color: var(--navy);
 }
@@ -429,7 +438,26 @@ select[aria-invalid="true"] {
 .overview,
 .report,
 .results-stack {
-  gap: 20px;
+  gap: 16px;
+}
+.overview,
+.report {
+  background: #fff;
+  border: 1px solid var(--line);
+}
+.overview {
+  gap: 0;
+}
+.trend {
+  padding: 20px clamp(16px, 2vw, 32px) 12px;
+  container-type: inline-size;
+}
+.report {
+  padding: 0 var(--pad) 18px;
+}
+.report > :first-child.panel,
+.report > :first-child > .panel:first-child {
+  border-top: none;
 }
 .results-stack .panel:not(.summary-panel, .trend) {
   border-top: 1px solid var(--line);
@@ -439,10 +467,11 @@ select[aria-invalid="true"] {
 .projection h2,
 .reporting h2 {
   color: var(--navy);
-  font-size: clamp(17px, 1.7vw, 20px);
-  border-left: 3px solid var(--accent);
-  padding-left: 10px;
+  font-size: 16px;
   line-height: 1.2;
+}
+.projection h2 {
+  font-size: 20px;
 }
 .mobile-back,
 .mobile-link {
@@ -475,6 +504,24 @@ select[aria-invalid="true"] {
 }
 .first-step a {
   font-size: 14px;
+}
+.timing-note {
+  text-align: right;
+  margin-top: 5px;
+}
+.start-hint {
+  margin-bottom: 12px;
+}
+.start-hint a {
+  white-space: nowrap;
+}
+.controls .reset-plan {
+  justify-self: end;
+  color: var(--muted);
+  min-height: 36px;
+}
+.controls .nisa-option {
+  gap: 5px;
 }
 .nisa-option {
   margin-top: 14px;
@@ -561,7 +608,7 @@ a.brand {
   font-weight: 600;
 }
 .date-inputs {
-  margin-left: 36%;
+  margin-left: var(--column);
   display: grid;
   grid-template-columns: 1.18fr 1fr;
   gap: 8px;
@@ -701,10 +748,18 @@ input[type="range"]::-moz-range-thumb {
   padding-top: 16px;
 }
 .timing legend {
-  line-height: 36px;
+  width: var(--column);
+  font-size: 13px;
+  padding-right: 4px;
+  line-height: 1.4;
+  min-height: 36px;
+  align-content: center;
+}
+.timing legend span {
+  white-space: nowrap;
 }
 .timing .segments {
-  margin-left: 53%;
+  margin-left: var(--column);
 }
 
 .segments {
@@ -793,7 +848,7 @@ input[type="range"]::-moz-range-thumb {
 }
 .amount-field {
   display: grid;
-  grid-template-columns: 36% minmax(0, 1fr);
+  grid-template-columns: var(--column, 36%) minmax(0, 1fr);
   align-items: center;
 }
 .investment .amount-field {
@@ -944,6 +999,91 @@ summary:hover {
 }
 
 /* 試算結果 */
+.workspace .summary-panel {
+  border: none;
+}
+.workspace .balances {
+  background: #142f46;
+  color: #fff;
+  grid-template-columns: 45% 55%;
+  padding: 24px 0;
+}
+.workspace .balances > div {
+  padding-inline: 3.4cqw;
+  gap: 6px;
+  align-content: space-between;
+  align-items: baseline;
+}
+.workspace .balances h2 {
+  color: #e1ebf2;
+  font-size: clamp(14px, 2.15cqw, 17px);
+}
+.workspace .balances h2 span {
+  color: #becfdb;
+}
+.workspace .after-tax {
+  border-color: #496274;
+}
+.workspace .total-value,
+.workspace .after-tax strong {
+  text-align: left;
+  color: white;
+  font-size: clamp(22px, 4.25cqw, 36px);
+}
+.workspace .after-tax strong {
+  font-size: clamp(26px, 5.75cqw, 48px);
+  color: #8debd6;
+}
+.workspace .balances .large-value {
+  font-size: clamp(17px, 2.85cqw, 25px);
+}
+.workspace .key-figures {
+  background: none;
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding: 16px 0 2px;
+}
+.workspace .key-figures dd {
+  font-size: clamp(15px, 2.4cqw, 18px);
+}
+.workspace .notices {
+  margin: 12px var(--pad) 0;
+}
+@container (width < 510px) {
+  .workspace .balances {
+    display: flex;
+    flex-direction: column-reverse;
+    padding: 16px var(--pad) 12px;
+    gap: 10px;
+  }
+  .workspace .balances > div {
+    padding: 0;
+  }
+  .workspace .balances .after-tax {
+    display: grid;
+    gap: 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #496274;
+  }
+  .workspace .after-tax strong {
+    font-size: clamp(30px, 9.4cqw, 42px);
+    margin: 0;
+  }
+  .workspace .total-value {
+    font-size: clamp(17px, 5cqw, 22px);
+  }
+  .workspace .balances .large-value {
+    font-size: clamp(16px, 5cqw, 23px);
+  }
+  .workspace .key-figures {
+    padding-top: 10px;
+    margin-top: 10px;
+  }
+  .workspace .key-figures dd {
+    font-size: clamp(12px, 3.8cqw, 16px);
+  }
+}
+
 .summary-panel {
   container-type: inline-size;
   border-top: 2px solid #6d98ad;
@@ -1124,7 +1264,7 @@ dd {
   align-items: center;
   font-size: 13px;
   color: #2f465e;
-  margin: 19px 0 11px;
+  margin: 12px 0 8px;
 }
 .line-key {
   display: flex;
@@ -1158,7 +1298,7 @@ dd {
 .chart-wrap {
   position: relative;
   overflow: clip;
-  height: clamp(235px, 20vw, 300px);
+  height: clamp(260px, 24vw, 365px);
 }
 /* 年ごとに最大12行。明細内にスクロール領域を作らない。 */
 .monthly-disclosure {
@@ -1415,7 +1555,7 @@ thead th:first-child {
 .breakdown dd {
   font-size: clamp(14px, 2.5cqw, 18px);
 }
-@container (width < 430px) {
+@container (width < 400px) {
   .reporting .breakdown {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px 15px;
@@ -1570,7 +1710,7 @@ details p {
     width: 95%;
   }
   .workspace {
-    gap: 24px;
+    gap: 16px;
     grid-template-columns: 336px minmax(0, 1fr);
   }
 
@@ -1622,6 +1762,11 @@ details p {
   .page-width {
     width: min(94%, 710px);
   }
+  .overview {
+    margin-inline: max(-3vw, -14px);
+    border-inline: none;
+    border-top: none;
+  }
   .workspace {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--gap);
@@ -1646,7 +1791,10 @@ details p {
     color: white;
   }
   .edit-jump {
-    justify-self: center;
+    justify-self: stretch;
+    justify-content: center;
+    padding-block: 10px;
+    border-top: 1px solid var(--line);
   }
   .brand {
     font-size: 21px;
@@ -1683,8 +1831,8 @@ details p {
   .allocation-grid {
     gap: 15px;
   }
-  .timing .segments {
-    margin-left: max(155px, 36%);
+  .controls {
+    --column: max(39%, 135px);
   }
   .amount-field input,
   .date-inputs select,
@@ -1719,14 +1867,11 @@ details p {
     gap: 6px;
   }
   .site-description {
-    order: 1;
-    flex-basis: 100%;
-    padding-left: 0;
-    font-size: 16px;
+    font-size: 13px;
     border-left: 0;
   }
   .site-header {
-    margin-bottom: 12px;
+    margin-bottom: 0;
   }
   .header-actions {
     gap: 9px;
@@ -1748,10 +1893,8 @@ details p {
     width: 16px;
     height: 16px;
   }
-  .overview,
-  .report,
-  .results-stack {
-    gap: 16px;
+  .trend {
+    padding: 14px 12px 0;
   }
   .results-stack .panel:not(.summary-panel, .trend) {
     padding-top: 14px;
@@ -1777,6 +1920,9 @@ details p {
   }
   .pair {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .projection .panel-heading {
+    flex-wrap: wrap;
   }
   .chart-controls {
     gap: 6px;
@@ -1807,9 +1953,9 @@ details p {
     height: 120px;
   }
   .chart-wrap {
-    height: 216px;
+    height: clamp(206px, 59vw, 270px);
   }
-  .trend {
+  .monthly-disclosure {
     padding-bottom: 10px;
   }
   .monthly-disclosure {
@@ -1846,6 +1992,10 @@ details p {
   }
 }
 @media (max-width: 380px) {
+  .header-inner .header-actions {
+    font-size: 12px;
+    gap: 6px;
+  }
   .header-actions {
     gap: 8px;
   }
@@ -1873,15 +2023,14 @@ details p {
     flex: 1;
   }
   .date-inputs {
-    margin-left: 34%;
     gap: 4px;
   }
   .date-inputs select {
     background-position: right 4px center;
     padding: 0 19px 0 5px;
   }
-  .timing .segments {
-    margin-left: 142px;
+  .controls {
+    --column: 36%;
   }
   .segments button,
   .segments label {

@@ -6,15 +6,16 @@ import WithdrawalEditor from "./WithdrawalEditor";
 import SettlementDetails, { PolicyDetails } from "./SettlementDetails";
 import ProjectionChart, { Allocation, GoalCard } from "./ProjectionChart";
 import { nisaBucket } from "./engine/nisa";
-import { newAsset } from "./plans";
+import { newAsset, newPlan } from "./plans";
 import { usePlanLibrary } from "./usePlanLibrary";
 import PlanManager from "./PlanManager";
 import PrintReport from "./PrintReport";
-import { Summary, Breakdown } from "./ResultSummary";
+import { Summary, Breakdown, KeyFigures } from "./ResultSummary";
 import { buildTrend } from "./trend";
 import { formatRate, yen } from "./settlementDisplay";
 import {
   calculatePortfolio,
+  withOverflowAccounts,
   type Asset,
   type Period,
   type TotalRow,
@@ -122,7 +123,7 @@ function MonthlyTable({
                 一括投資
               </th>
               <th scope="col" className="cost">
-                投資元本
+                累計投資元本
               </th>
               <th scope="col" className="balance">
                 月末評価額<small>税引前</small>
@@ -182,7 +183,7 @@ function BalanceDetails({ result }: { result: Projection }) {
                 <th scope="col">評価額（税引後）</th>
                 <th scope="col">含み損益</th>
                 <th scope="col">累計実現損益</th>
-                <th scope="col">投資元本</th>
+                <th scope="col">累計投資元本</th>
                 <th scope="col">運用損益（税引前）</th>
                 <th scope="col">累計納税額</th>
               </tr>
@@ -230,7 +231,12 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     withdrawals,
     nisaOpening,
     autoLimitNisa,
+    taxableOverflow,
   } = store.plan;
+  const availableAssets = withOverflowAccounts(
+    assets,
+    !!autoLimitNisa && !!taxableOverflow,
+  );
   function setAssets(f: (previous: Asset[]) => Asset[]) {
     store.edit((p) => ({ ...p, assets: f(p.assets) }));
   }
@@ -241,8 +247,12 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     setTransactionMonth(month);
     document.getElementById("transactions")?.focus();
   }
-  function setAutoLimit(autoLimitNisa: boolean) {
-    store.edit((p) => ({ ...p, autoLimitNisa }));
+  function setOverflow(value: string) {
+    store.edit((p) => ({
+      ...p,
+      autoLimitNisa: value !== "strict",
+      taxableOverflow: value === "taxable",
+    }));
   }
   // 入力中に試算が一時的に非表示になっても、見ていた明細に戻す。
   const [monthly, setMonthly] = useState<MonthlyDisplay>({
@@ -256,9 +266,18 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       calculatePortfolio(input, assets, {
         withdrawals,
         autoLimitNisa,
+        taxableOverflow,
         nisaOpening: hasNisa ? nisaOpening : undefined,
       }),
-    [input, assets, withdrawals, hasNisa, nisaOpening, autoLimitNisa],
+    [
+      input,
+      assets,
+      withdrawals,
+      hasNisa,
+      nisaOpening,
+      autoLimitNisa,
+      taxableOverflow,
+    ],
   );
   const errors = result.ok ? {} : result.shared;
   const [editingYears, setEditingYears] = useState(false);
@@ -281,6 +300,14 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     [result, detailId, net],
   );
   const { end } = readPeriod(input.startMonth, input.years, input.months);
+  const firstStep =
+    result.ok &&
+    trend?.axis.empty &&
+    assets.length === 1 &&
+    !withdrawals.length &&
+    !assets[0]!.events.length &&
+    !result.nisaAdjustments.length &&
+    !result.cashPurchases.length;
   const endMonth =
     end !== null && end <= lastCalendarMonth ? toYearMonth(end) : undefined;
   function update<K extends keyof Period>(key: K, value: Period[K]) {
@@ -388,7 +415,9 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                 )
               )}
               <fieldset className="timing">
-                <legend>積立・一括投資の時期</legend>
+                <legend>
+                  積立・一括投資<span>の時期</span>
+                </legend>
                 <div className="segments">
                   <label>
                     <input
@@ -410,6 +439,11 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                   </label>
                 </div>
               </fieldset>
+              <p className="hint timing-note">
+                {input.timing === "start"
+                  ? "購入した月から運用します。"
+                  : "購入の翌月から運用します。"}
+              </p>
             </section>
             <section className="panel assets" aria-labelledby="assets-heading">
               <div className="panel-heading">
@@ -423,11 +457,17 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                   資産を追加
                 </button>
               </div>
+              {firstStep && (
+                <p className="hint start-hint">
+                  まずは毎月の積立額と想定年利を入力。{" "}
+                  <a href="./guide.html">試算例を見る</a>
+                </p>
+              )}
               {assets.map((asset, index) => (
                 <AssetEditor
                   key={asset.id}
                   asset={asset}
-                  assets={assets}
+                  assets={availableAssets}
                   index={index}
                   startMonth={input.startMonth}
                   endMonth={endMonth}
@@ -459,14 +499,28 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
 
               {hasNisa && (
                 <>
-                  <label className="check-line nisa-option">
-                    <input
-                      type="checkbox"
-                      checked={!!autoLimitNisa}
-                      onChange={(e) => setAutoLimit(e.target.checked)}
-                    />
-                    NISAの残り枠に合わせて購入額を調整する
+                  <label className="stack nisa-option">
+                    NISA枠を超えた分
+                    <select
+                      value={
+                        !autoLimitNisa
+                          ? "strict"
+                          : taxableOverflow
+                            ? "taxable"
+                            : "skip"
+                      }
+                      onChange={(e) => setOverflow(e.target.value)}
+                    >
+                      <option value="skip">購入を見送る</option>
+                      <option value="taxable">課税口座で購入する</option>
+                      <option value="strict">試算を止めて確認する</option>
+                    </select>
                   </label>
+                  {autoLimitNisa && taxableOverflow && (
+                    <p className="hint">
+                      同じ年利で別の課税口座に積み立てます。取り崩しは「枠超過分」を指定できます。
+                    </p>
+                  )}
                   <NisaOpeningEditor
                     january={input.startMonth.endsWith("-01")}
                     value={nisaOpening}
@@ -478,7 +532,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
               )}
             </section>
             <WithdrawalEditor
-              assets={assets}
+              assets={availableAssets}
               rules={withdrawals}
               error={result.ok ? undefined : result.withdrawal}
               startMonth={input.startMonth}
@@ -488,6 +542,27 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
               }
             />
 
+            <button
+              type="button"
+              className="text-button reset-plan"
+              onClick={() => {
+                if (
+                  !window.confirm(
+                    "この計画の資産・取り崩し・目標などの入力をすべて消して初期状態に戻しますか？ 以前の保存データは残ります。",
+                  )
+                )
+                  return;
+                store.endFieldEdit();
+                store.edit((p) => ({ ...newPlan(), id: p.id }));
+                setDetailId("");
+                setTransactionMonth("");
+                setNet(false);
+                setMonthly({ open: false, year: 1, view: "balance" });
+                document.getElementById("inputs")?.scrollIntoView();
+              }}
+            >
+              入力をすべて消す
+            </button>
             <a href="#results" className="primary mobile-back">
               <ArrowUp />
               試算結果に戻る
@@ -500,6 +575,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                   <Summary
                     result={result}
                     id="results"
+                    showFigures={false}
                     onDetail={showTransactions}
                   />
                   <section className="panel trend" aria-label="資産推移">
@@ -507,11 +583,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                       result={result}
                       trend={trend}
                       onStart={
-                        assets.length === 1 &&
-                        !withdrawals.length &&
-                        !assets[0]!.events.length &&
-                        !result.nisaAdjustments.length &&
-                        !result.cashPurchases.length
+                        firstStep
                           ? () =>
                               document.getElementById("first-monthly")?.focus()
                           : undefined
@@ -519,6 +591,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                       onAsset={setDetailId}
                       onNet={setNet}
                     />
+                    <KeyFigures result={result} />
                     <MonthlyTable
                       display={monthly}
                       onDisplay={(patch) =>
@@ -584,7 +657,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                     <button
                       className="secondary nisa-option"
                       type="button"
-                      onClick={() => setAutoLimit(true)}
+                      onClick={() => setOverflow("skip")}
                     >
                       残り枠に合わせて購入額を調整する
                     </button>

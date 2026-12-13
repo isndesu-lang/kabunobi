@@ -588,6 +588,73 @@ describe("年利変更と入金", () => {
   );
 });
 describe("NISAの購入額を残り枠に合わせる", () => {
+  const split = { autoLimitNisa: true, taxableOverflow: true };
+  it("年をまたぐ積立では超過分だけを課税口座で購入し、翌年はNISAを優先する", () => {
+    const r = calculatePortfolio(
+      { ...period, startMonth: "2039-11", months: "3" },
+      [{ ...regular, monthlyYen: "700000" }],
+      split,
+    );
+    if (!r.ok) throw new Error(r.message);
+    expect(r.assets[0]!.rows.map((x) => x.contribution.toNumber())).toEqual([
+      700000, 500000, 700000,
+    ]);
+    expect(r.assets[1]!.rows.map((x) => x.contribution.toNumber())).toEqual([
+      0, 200000, 0,
+    ]);
+    expect(r.principal.toNumber()).toBe(2100000);
+    expect(r.nisaAdjustments[0]!.skipped.isZero()).toBe(true);
+  });
+  it("成長枠の一括超過分にも翌月からの年利変更を反映し、課税口座だけを売却できる", () => {
+    const r = calculatePortfolio(
+      { ...period, years: "1" },
+      [
+        {
+          ...nisa,
+          events: [
+            { id: "a", kind: "lumpSum", month: "2039-01", value: "3400000" },
+            { id: "b", kind: "rate", month: "2039-02", value: "10" },
+          ],
+        },
+      ],
+      {
+        ...split,
+        withdrawals: [
+          rule({
+            startMonth: "2040-01",
+            value: "1100000",
+            sources: [{ assetId: "nisa-overflow:nisa", weight: "100" }],
+          }),
+        ],
+      },
+    );
+    if (!r.ok) throw new Error(r.message);
+    expect(r.assets[0]!.balance.round().toNumber()).toBe(2640000);
+    expect(r.assets[1]!.basis.round().toNumber()).toBe(0);
+    expect(r.sold.round().toNumber()).toBe(1100000);
+    expect(r.tax.round().toNumber()).toBe(20315);
+    expect(r.spent.round().toNumber()).toBe(1079685);
+    expect(r.gainAfterSale.round().toNumber()).toBe(319685);
+  });
+  it("現金の下限を残し、NISAと超過分を一度だけ引き落とす", () => {
+    const r = calculatePortfolio(
+      period,
+      [
+        { ...cash, initialYen: "1600000", minimumYen: "100000" },
+        { ...regular, monthlyYen: "2000000", fundingCashId: cash.id },
+        asset("other", { monthlyYen: "10000", fundingCashId: cash.id }),
+      ],
+      split,
+    );
+    if (!r.ok) throw new Error(r.message);
+    expect(r.assets.map((a) => a.balance.toNumber())).toEqual([
+      100000, 1200000, 0, 300000,
+    ]);
+    expect(r.balance.eq(r.principal)).toBe(true);
+    expect(r.cashPurchases.reduce((s, p) => s + p.shortage.toNumber(), 0)).toBe(
+      510000,
+    );
+  });
   function capped(
     assets: Asset[],
     settings = period,

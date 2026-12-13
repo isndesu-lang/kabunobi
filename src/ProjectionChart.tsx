@@ -33,7 +33,8 @@ Chart.register(
   DoughnutController,
   ArcElement,
 );
-const colors = ["#236c90", "#6b6a7b"];
+const screenColors = ["#007c70", "#65778a"];
+const printColors = ["#236c90", "#6b6a7b"];
 const font = "'Yu Gothic UI', 'Meiryo', sans-serif";
 
 export function TrendChart({
@@ -44,6 +45,7 @@ export function TrendChart({
   printHeight?: number;
 }) {
   const print = printHeight !== undefined;
+  const colors = print ? printColors : screenColors;
   const {
     series,
     months,
@@ -69,7 +71,14 @@ export function TrendChart({
           borderColor: colors[i],
           borderWidth: i === 0 ? 3 : 2,
           borderDash: i ? [6, 4] : [],
-          backgroundColor: i === 0 ? "rgba(42, 121, 150, 0.10)" : colors[i],
+          backgroundColor: ({ chart }) => {
+            if (i !== 0) return colors[i];
+            if (print) return "rgba(42, 121, 150, 0.10)";
+            const fill = chart.ctx.createLinearGradient(0, 0, 0, chart.height);
+            fill.addColorStop(0, "rgba(0, 152, 127, 0.25)");
+            fill.addColorStop(1, "rgba(0, 152, 127, 0.02)");
+            return fill;
+          },
           pointBackgroundColor: colors[i],
           pointBorderColor: "#fff",
           pointBorderWidth: 1.5,
@@ -95,7 +104,7 @@ export function TrendChart({
               autoSkip: false,
               color: "#5f738b",
               maxRotation: 0,
-              font: { family: font, size: 11 },
+              font: { family: font, size: print ? 11 : 12 },
               callback: function (value, index) {
                 const maxTicks = this.width < 420 ? 4 : 6;
                 const count = Math.min(months.length, maxTicks);
@@ -113,13 +122,13 @@ export function TrendChart({
           y: {
             suggestedMin,
             suggestedMax,
-            border: { display: false, dash: [4, 4] },
+            border: { display: false, dash: print ? [4, 4] : [] },
             grid: { color: "#dce6ee", drawTicks: false },
             ticks: {
               padding: 9,
               maxTicksLimit: 6,
               color: "#60748a",
-              font: { family: font, size: 11 },
+              font: { family: font, size: print ? 11 : 12 },
               callback: (n) =>
                 empty && Number(n) !== 0
                   ? null
@@ -149,7 +158,7 @@ export function TrendChart({
       },
     });
     return () => chart.destroy();
-  }, [months, series, print, scale, empty, suggestedMin, suggestedMax]);
+  }, [months, series, print, colors, scale, empty, suggestedMin, suggestedMax]);
   const title = (selected?.name ?? "総資産") + "の推移";
   return (
     <>
@@ -171,7 +180,7 @@ export function TrendChart({
           width={print ? 680 : undefined}
           height={printHeight}
           role="img"
-          aria-label={title + "、" + series[0]!.label + "と投資元本"}
+          aria-label={title + "、" + series[0]!.label + "と累計投資元本"}
         />
       </div>
     </>

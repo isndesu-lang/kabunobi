@@ -63,10 +63,10 @@ test("公開先が /kabunobi/ でも、その配下のファイルだけで試�
   ).toBeGreaterThan(0);
   await page.getByLabel("毎月の積立額（円）").fill("10000");
   await expect(page.locator(".total-value")).toHaveText("120,000円");
-  await expect(page.getByRole("heading", { name: "資産推移" })).toHaveCSS(
-    "border-left-width",
-    "3px",
-  );
+  await expect(page.getByRole("heading", { name: "資産推移" })).toBeVisible();
+  const chart = await page.locator(".chart-wrap").boundingBox();
+  const figures = await page.locator(".key-figures").boundingBox();
+  expect(figures!.y).toBeGreaterThanOrEqual(chart!.y + chart!.height);
   expect(unexpected).toEqual([]);
 });
 
@@ -186,7 +186,7 @@ test("NISA枠超過の月を知らせ、入力を修正すると結果が戻る"
   await expect(page.getByRole("region", { name: "試算結果" })).toContainText(
     "NISA枠に合わせて",
   );
-  await page.getByRole("checkbox", { name: /NISAの残り枠/ }).uncheck();
+  await page.getByLabel("NISA枠を超えた分").selectOption("strict");
   await expect(page.getByText(/2039-01.*年間投資枠を1円/)).toBeVisible();
   await expect(page.getByRole("img", { name: /の推移/ })).toHaveCount(0);
   await page.getByLabel("毎月の積立額（円）", { exact: true }).fill("100000");
@@ -213,7 +213,15 @@ test("画面で指定資産の税額・手取りを確認し、手取り指定�
   await expect(
     sales(page).getByRole("cell", { name: "279,685円", exact: true }),
   ).toBeVisible();
-  await page.getByLabel("指定する金額の基準").selectOption("net");
+  await expect(page.locator(".reporting")).toContainText("101,575円");
+  await expect(page.locator(".reporting")).toContainText("800,000円");
+  const basis = page.getByLabel("指定する金額の基準");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await basis.selectOption("net");
+  await expect(basis).toHaveValue("gross");
+  await expect(sales(page)).toContainText("279,685円");
+  page.once("dialog", (dialog) => dialog.accept());
+  await basis.selectOption("net");
   await page
     .getByLabel("手取り額（税引後）（円）", { exact: true })
     .fill("279685");
@@ -421,9 +429,7 @@ test("カレンダーを使わずに期間内の一括投資と取り崩しの�
   await page.getByLabel("運用終了まで毎月続ける").uncheck();
   await expect(page.getByLabel("終了年", { exact: true })).toHaveCount(0);
   await page.getByLabel("終了月", { exact: true }).selectOption("5");
-  await expect(page.getByRole("region", { name: "試算結果" })).toContainText(
-    "1,370,000円",
-  );
+  await expect(page.locator(".key-figures")).toContainText("1,370,000円");
   await expect(
     page.getByText("100,000円", { exact: true }).first(),
   ).toBeVisible();
@@ -730,7 +736,7 @@ test("初回は積立欄へ移動でき、連続入力を1回で戻せる。試�
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto("/");
   const input = page.getByLabel("毎月の積立額（円）");
-  const undo = page.getByRole("button", { name: "元に戻す" });
+  const undo = page.getByRole("button", { name: "1つ前に戻す" });
   await expect(undo).toBeDisabled();
   await click(page, "積立額を入力する");
   await expect(input).toBeFocused();
@@ -794,10 +800,39 @@ test("自動調整前の計画でも超過月からワンクリックで試算�
   await expect(page.locator(".transactions")).toBeFocused();
   await page.reload();
   await expect(page.getByLabel("毎月の積立額（円）")).toHaveValue("250000");
-  await expect(
-    page.getByRole("checkbox", { name: /NISAの残り枠/ }),
-  ).toBeChecked();
+  await expect(page.getByLabel("NISA枠を超えた分")).toHaveValue("skip");
   await expect(page.locator(".total-value")).toHaveText("1,200,000円");
+});
+
+test("枠超過分を課税口座へ振り分け、再読込、初期化と取り消し", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await month(page, "運用開始", "2039", "1");
+  await page.getByLabel("口座区分").selectOption("NISAつみたて投資枠");
+  await page.getByLabel("毎月の積立額（円）").fill("250000");
+  await page.getByLabel("NISA枠を超えた分").selectOption("taxable");
+  await expect(page.locator(".total-value")).toHaveText("3,000,000円");
+  await expect(page.locator(".notices")).toContainText(
+    "課税口座で購入した超過分は1,800,000円",
+  );
+  await saved(page);
+  await page.reload();
+  await expect(page.getByLabel("NISA枠を超えた分")).toHaveValue("taxable");
+  await click(page, "一括");
+  await page
+    .getByRole("combobox", { name: "取り崩す資産", exact: true })
+    .selectOption({ index: 1 });
+  await page.getByLabel("実行月", { exact: true }).selectOption("5");
+  await page.getByLabel("売却額（税引前）（円）").fill("3000");
+  page.once("dialog", (d) => d.dismiss());
+  await click(page, "入力をすべて消す");
+  await expect(page.locator(".total-value")).toHaveText("2,997,000円");
+  page.once("dialog", (d) => d.accept());
+  await click(page, "入力をすべて消す");
+  await expect(page.locator(".total-value")).toHaveText("0円");
+  await click(page, "1つ前に戻す");
+  await expect(page.locator(".total-value")).toHaveText("2,997,000円");
 });
 
 test("不足額は上部と印刷に表示し、不足月に移動できる。取引明細では資産名と口座を表示する", async ({
@@ -814,6 +849,7 @@ test("不足額は上部と印刷に表示し、不足月に移動できる。�
   await expect(page.locator(".transactions")).toContainText("不足 470,000円");
   await expect(sales(page)).toContainText("資産1（課税口座）");
   await expect(sales(page)).not.toContainText("資産1（資産1）");
+  page.once("dialog", (dialog) => dialog.accept());
   await page.getByLabel("指定する金額の基準").selectOption("net");
   await expect(page.getByLabel("手取り額（税引後）（円）")).toHaveValue(
     "500000",
@@ -1042,7 +1078,7 @@ test("内訳はPCで4列、スマホで2列。損失は総資産と異なる色�
   await page.goto("/");
   await page.getByLabel("初期資産額（円）").fill("1000000");
   await page.getByLabel("想定年利（%）").fill("-5");
-  const summary = page.locator(".summary-panel");
+  const summary = page.locator(".overview");
   await expect(summary.locator(".loss")).toHaveCount(2);
   await expect(summary.locator(".loss").first()).toHaveText("-50,000円");
   expect(

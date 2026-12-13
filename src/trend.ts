@@ -44,7 +44,7 @@ export function buildTrend(result: Projection, assetId: string, net: boolean) {
             : "評価額（税引前）",
         values: rows.map((row) => (showNet ? row.afterTax : row.balance)),
       },
-      { label: "投資元本", values: rows.map((row) => row.principal) },
+      { label: "累計投資元本", values: rows.map((row) => row.principal) },
     ],
   };
 }

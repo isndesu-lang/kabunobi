@@ -186,7 +186,7 @@ export default function PlanManager({
               onClick={store.undo}
               title="直前の編集を1回だけ取り消します"
             >
-              元に戻す
+              1つ前に戻す
             </button>
             <button type="button" onClick={() => show("help")}>
               <CircleHelp />
@@ -338,7 +338,7 @@ export default function PlanManager({
               </p>
               <h3>入力を残す</h3>
               <p>
-                同じブラウザで続きから編集できます。「元に戻す」で直前の編集を1回取り消せます。変更前の条件を残すには、先に「保存・印刷」からバックアップを取ってください。
+                同じブラウザで続きから編集できます。「1つ前に戻す」で直前の編集を1回取り消せます。変更前の条件を残すには、先に「保存・印刷」からバックアップを取ってください。
               </p>
             </>
           )}

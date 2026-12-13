@@ -63,6 +63,29 @@ export function isTaxable(account: Asset["account"]) {
   return account !== "現金" && !nisaBucket(account);
 }
 
+const overflowId = (id: string) => "nisa-overflow:" + id;
+
+// 保存するのは方針だけ。振り分け先は元の資産と同じ年利で、取得額と売却は別管理。
+export function withOverflowAccounts(
+  assets: readonly Asset[],
+  enabled: boolean,
+) {
+  if (!enabled) return assets;
+  const extra = assets
+    .filter((a) => nisaBucket(a.account))
+    .map((a): Asset => ({
+      id: overflowId(a.id),
+      name: a.name + "・枠超過分",
+      account: "課税口座",
+      initialYen: "0",
+      monthlyYen: "0",
+      annualPercent: a.annualPercent,
+      events: a.events.filter((e) => e.kind === "rate"),
+      fundingCashId: a.fundingCashId,
+    }));
+  return [...assets, ...extra];
+}
+
 type SharedErrors = Pick<BasicPlanErrors, "duration" | "startMonth">;
 interface TaxTotals {
   basis: Decimal;
@@ -107,6 +130,7 @@ export interface NisaAdjustment {
   kind: "lumpSum" | "contribution";
   amount: Decimal;
   skipped: Decimal;
+  taxable: Decimal;
   reason: string;
 }
 export type PortfolioResult =
@@ -198,6 +222,7 @@ function fundPurchases(
   log: CashPurchase[],
   ledger: NisaLedger,
   autoLimit: boolean,
+  taxableOverflow: boolean,
   adjustments: NisaAdjustment[],
 ) {
   const debits = new Map<string, Decimal>();
@@ -221,6 +246,7 @@ function fundPurchases(
         funded = Amount.min(requested, Amount.max(available, zero));
       }
       let amount = funded;
+      let taxable = zero;
       if (p.bucket && funded.gt(0)) {
         const purchase = ledger.purchase(p.bucket, funded, autoLimit);
         if (!purchase.ok)
@@ -230,19 +256,36 @@ function fundPurchases(
               yearMonth + "（" + p.asset.name + "）：" + purchase.message,
           };
         amount = purchase.amount;
-        if (purchase.skipped.gt(0))
+        if (purchase.skipped.gt(0)) {
+          if (taxableOverflow) {
+            const extra = byId.get(overflowId(p.id))!;
+            taxable = purchase.skipped;
+            extra.flows[kind] = taxable;
+            if (source)
+              log.push({
+                yearMonth,
+                source: source.id,
+                asset: extra.id,
+                kind,
+                amount: taxable,
+                shortage: zero,
+              });
+          }
           adjustments.push({
             yearMonth,
             asset: p.id,
             kind,
             amount,
-            skipped: purchase.skipped,
+            skipped: purchase.skipped.minus(taxable),
+            taxable,
             reason: purchase.reason,
           });
+        }
       }
       p.flows[kind] = amount;
       if (!source) continue;
-      debits.set(source.id, used.plus(amount));
+      debits.set(source.id, used.plus(amount).plus(taxable));
+      if (amount.isZero() && funded.eq(requested) && taxable.gt(0)) continue;
       log.push({
         yearMonth,
         source: source.id,
@@ -258,13 +301,16 @@ function fundPurchases(
 
 export function calculatePortfolio(
   period: Period,
-  assets: readonly Asset[],
+  inputs: readonly Asset[],
   options: {
     withdrawals?: readonly Withdrawal[];
     nisaOpening?: NisaOpening;
     autoLimitNisa?: boolean;
+    taxableOverflow?: boolean;
   } = {},
 ): PortfolioResult {
+  const taxableOverflow = !!options.autoLimitNisa && !!options.taxableOverflow;
+  const assets = withOverflowAccounts(inputs, taxableOverflow);
   const errors = new Map<string, AssetErrors>();
   const shared: SharedErrors = {};
   const invalid = (message: string) => ({
@@ -374,6 +420,8 @@ export function calculatePortfolio(
     return invalid("運用期間と各資産の入力を確認してください。");
 
   const byId = new Map(positions.map((p) => [p.id, p]));
+  // 振り分け先は購入注文を出さない。現金の二重引き落としを防ぐ。
+  const buyers = positions.slice(0, inputs.length);
   const ordered = [...positions].sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   );
@@ -419,12 +467,13 @@ export function calculatePortfolio(
     for (const p of cashReserves)
       p.floor = p.holding.minimumAt(current) ?? p.floor;
     const funded = fundPurchases(
-      positions,
+      buyers,
       byId,
       yearMonth,
       cashPurchases,
       ledger,
       options.autoLimitNisa ?? false,
+      taxableOverflow,
       nisaAdjustments,
     );
     if (!funded.ok) return { ...invalid(funded.message), nisaOverflow: true };

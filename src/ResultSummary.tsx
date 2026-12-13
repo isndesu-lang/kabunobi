@@ -48,6 +48,7 @@ function Notices({
   const reserve = result.records.find((r) => r.reserve && r.shortage.gt(0));
   const cash = result.cashPurchases.find((p) => p.shortage.gt(0));
   const first = result.nisaAdjustments[0];
+  const redirected = first?.taxable.gt(0);
   if (!short && !reserve && !cash && !first) return null;
   function detail(month: string) {
     return (
@@ -92,11 +93,12 @@ function Notices({
       {first && (
         <p>
           NISA枠に合わせて{japaneseMonth(first.yearMonth)}
-          から購入を調整。期間中に見送った金額は
+          から購入を調整。期間中に
+          {redirected ? "課税口座で購入した超過分" : "見送った金額"}は
           <b>
             {shortageYen(
               result.nisaAdjustments.reduce(
-                (sum, r) => sum.plus(r.skipped),
+                (sum, r) => sum.plus(redirected ? r.taxable : r.skipped),
                 zero,
               ),
             )}
@@ -112,10 +114,12 @@ export function Summary({
   result,
   id,
   onDetail,
+  showFigures = true,
 }: {
   result: Projection;
   id?: string;
   onDetail?: DetailLink;
+  showFigures?: boolean;
 }) {
   const duration = durationLabel(result.rows.length);
   const amount = yen(result.balance).slice(0, -1);
@@ -147,21 +151,31 @@ export function Summary({
           </strong>
         </div>
       </div>
-      <dl className="key-figures">
-        <div>
-          <dt>投資元本</dt>
-          <dd>{yen(result.principal)}</dd>
-        </div>
-        <Gain value={result.gain} basis="税引前" />
-        <Gain value={result.gainAfterSale} basis="税引後" />
-      </dl>
+      {showFigures && <KeyFigures result={result} />}
       <Notices result={result} onDetail={onDetail} />
     </section>
   );
 }
 
+export function KeyFigures({ result }: { result: Projection }) {
+  return (
+    <dl className="key-figures">
+      <div>
+        <dt>累計投資元本</dt>
+        <dd>{yen(result.principal)}</dd>
+      </div>
+      <Gain value={result.gain} basis="税引前" />
+      <Gain value={result.gainAfterSale} basis="税引後" />
+    </dl>
+  );
+}
+
 export function Breakdown({ result }: { result: Projection }) {
   const remainingTax = result.balance.minus(result.afterTax);
+  const heldBasis = result.assets.reduce(
+    (sum, a) => (a.account === "現金" ? sum : sum.plus(a.basis)),
+    zero,
+  );
   return (
     <>
       <h2>試算の内訳</h2>
@@ -185,12 +199,19 @@ export function Breakdown({ result }: { result: Projection }) {
       </dl>
       {result.sold.gt(0) && (
         <p className="hint">
-          売却額は税引前の合計です。手取りのうち現金に移した分は、支出に含みません。
+          保有中の株式・投信の取得額は{yen(heldBasis)}
+          です。累計投資元本には売却済みの分も含みます。売却代金のうち現金に移した分は支出に含みません。
         </p>
       )}
       <p className="hint">
-        税引後の金額には、全売却時の追加税額 {yen(remainingTax)}{" "}
-        を反映しています。
+        全売却時の追加税額 {yen(remainingTax)}
+        {result.tax.gt(0) && (
+          <>
+            {" "}
+            ／ 納税済み分を含む税額合計{" "}
+            <b>{yen(result.tax.plus(remainingTax))}</b>
+          </>
+        )}
       </p>
     </>
   );
