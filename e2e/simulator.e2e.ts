@@ -140,8 +140,12 @@ test("試算例のNISAと課税口座で実際の納税と全売却後の手取�
   await page.goto("/");
   await month(page, "運用開始", "2027", "1");
   await click(page, "資産を追加");
+  const rows = page.locator(".assets .editor-row > button");
+  await expect(rows.last()).toHaveAttribute("aria-expanded", "true");
+  await rows.first().click();
   await page.getByLabel("口座区分").first().selectOption("NISA成長投資枠");
   for (const i of [0, 1]) {
+    if (i) await rows.nth(i).click();
     await page.getByLabel("初期資産額（円）").nth(i).fill("1000000");
     await page.getByLabel("想定年利（%）").nth(i).fill("10");
   }
@@ -184,8 +188,10 @@ test("NISA枠超過の月を知らせ、入力を修正すると結果が戻る"
     .selectOption("NISAつみたて投資枠");
   await page.getByLabel("毎月の積立額（円）", { exact: true }).fill("1200001");
   await expect(page.getByRole("region", { name: "試算結果" })).toContainText(
-    "NISA枠に合わせて",
+    "2039年1月につみたて投資枠の年間投資枠を超えます",
   );
+  await click(page, "超過分の設定を変更");
+  await expect(page.getByLabel("NISA枠を超えた分")).toBeFocused();
   await page.getByLabel("NISA枠を超えた分").selectOption("strict");
   await expect(page.getByText(/2039-01.*年間投資枠を1円/)).toBeVisible();
   await expect(page.getByRole("img", { name: /の推移/ })).toHaveCount(0);
@@ -437,8 +443,14 @@ test("カレンダーを使わずに期間内の一括投資と取り崩しの�
   await page.reload();
   await expect(page.getByLabel("開始月", { exact: true })).toHaveValue("4");
   await expect(page.getByLabel("終了月", { exact: true })).toHaveValue("5");
-  await click(page, "別の取り崩し設定を追加");
-  await page.getByRole("button", { name: "一括", exact: true }).last().click();
+  await click(page, "取り崩しを追加");
+  await page
+    .locator(".next-rule")
+    .getByRole("button", { name: "一括", exact: true })
+    .click();
+  await expect(
+    page.locator(".withdrawals .editor-row > button").first(),
+  ).toHaveAttribute("aria-expanded", "false");
   await page.getByLabel("売却額（税引前）（円）").last().fill("10000");
   await month(page, "実行", "2033", "6");
   await expect(
@@ -737,7 +749,18 @@ test("初回は積立欄へ移動でき、連続入力を1回で戻せる。試�
   await page.goto("/");
   const input = page.getByLabel("毎月の積立額（円）");
   const undo = page.getByRole("button", { name: "1つ前に戻す" });
+  await expect(page.locator("header .edit-actions button")).toHaveText([
+    "1つ前に戻す",
+    "入力をすべて消す",
+  ]);
   await expect(undo).toBeDisabled();
+  await click(page, "使い方");
+  await click(page, "毎月3万円・年5％・20年で試す");
+  await expect(page.locator(".key-figures dd").first()).toHaveText(
+    "7,200,000円",
+  );
+  await undo.click();
+  await expect(input).toHaveValue("0");
   await click(page, "積立額を入力する");
   await expect(input).toBeFocused();
   await input.pressSequentially("30000");
@@ -752,7 +775,9 @@ test("初回は積立欄へ移動でき、連続入力を1回で戻せる。試�
   await undo.click();
   await expect(rate).toHaveValue("0.0");
   await expect(input).toHaveValue("5000");
-  await page.locator("main .note a").click();
+  await click(page, "使い方");
+  await expect(page.locator('a[href="./guide.html"]')).toHaveCount(1);
+  await page.getByRole("link", { name: "株のびの使い方と試算例" }).click();
   await expect(page).toHaveURL("/guide.html");
   await page.getByRole("link", { name: "試算画面へ" }).click();
   await expect(input).toHaveValue("5000");

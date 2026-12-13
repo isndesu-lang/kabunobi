@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Decimal } from "decimal.js";
+import EditorRow, { amountLabel } from "./EditorRow";
 import AssetEditor from "./AssetEditor";
 import NisaOpeningEditor from "./NisaOpeningEditor";
 import WithdrawalEditor from "./WithdrawalEditor";
@@ -223,6 +224,17 @@ function BalanceDetails({ result }: { result: Projection }) {
   );
 }
 
+// スマホで編集中にグラフが消えても、入力欄の位置を保つ。無効な条件で古い金額は表示しない。
+function rememberOverview(node: HTMLDivElement | null) {
+  if (!node) return;
+  const workspace = node.closest<HTMLElement>(".workspace");
+  const observer = new ResizeObserver(() => {
+    workspace?.style.setProperty("--overview-height", node.offsetHeight + "px");
+  });
+  observer.observe(node);
+  return () => observer.disconnect();
+}
+
 function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
   const {
     period: input,
@@ -314,16 +326,43 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     store.edit((p) => ({ ...p, period: { ...p.period, [key]: value } }));
   }
 
+  const [editingAsset, setEditingAsset] = useState<string | null>(null);
+  const activeAsset =
+    assets.some((a) => a.id === editingAsset) || editingAsset === ""
+      ? editingAsset
+      : assets[0]?.id;
   function addAsset() {
     const asset = newAsset(assets.length + 1);
+    setEditingAsset(asset.id);
     setAssets((previous) => [...previous, asset]);
     requestAnimationFrame(() =>
       document.getElementById(asset.id + "-name")?.focus(),
     );
   }
+  function reset() {
+    if (
+      !window.confirm(
+        "この計画の資産・取り崩し・目標などの入力をすべて消して初期状態に戻しますか？ 以前の保存データは残ります。",
+      )
+    )
+      return;
+    store.endFieldEdit();
+    store.edit((p) => ({ ...newPlan(), id: p.id }));
+    setDetailId("");
+    setTransactionMonth("");
+    setNet(false);
+    setMonthly({ open: false, year: 1, view: "balance" });
+
+    setEditingAsset(null);
+    window.scrollTo({ top: 0 });
+  }
   return (
     <>
-      <PlanManager store={store} result={result.ok ? result : undefined} />
+      <PlanManager
+        onReset={reset}
+        store={store}
+        result={result.ok ? result : undefined}
+      />
       <main className="page-width" onBlur={store.endFieldEdit}>
         <div className="workspace">
           <div className="controls" id="inputs">
@@ -459,42 +498,66 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
               </div>
               {firstStep && (
                 <p className="hint start-hint">
-                  まずは毎月の積立額と想定年利を入力。{" "}
-                  <a href="./guide.html">試算例を見る</a>
+                  まずは毎月の積立額と想定年利を入力してください。
                 </p>
               )}
               {assets.map((asset, index) => (
-                <AssetEditor
+                <EditorRow
                   key={asset.id}
-                  asset={asset}
-                  assets={availableAssets}
-                  index={index}
-                  startMonth={input.startMonth}
-                  endMonth={endMonth}
-                  errors={result.ok ? undefined : result.errors.get(asset.id)}
-                  onEdit={(patch) =>
-                    setAssets((previous) =>
-                      previous.map((item) =>
-                        item.id === asset.id ? { ...item, ...patch } : item,
-                      ),
-                    )
+                  single={assets.length === 1}
+                  open={asset.id === activeAsset}
+                  toggle={() =>
+                    setEditingAsset(activeAsset === asset.id ? "" : asset.id)
                   }
-                  onRemove={
-                    assets.length > 1
-                      ? () => {
-                          if (
-                            window.confirm(
-                              `「${asset.name}」とその予定を削除しますか？`,
-                            )
-                          ) {
-                            setAssets((previous) =>
-                              previous.filter((item) => item.id !== asset.id),
-                            );
+                  invalid={!result.ok && result.errors.has(asset.id)}
+                  title={
+                    <>
+                      {index + 1}. {asset.name || "名前未入力"}・{asset.account}
+                    </>
+                  }
+                  detail={
+                    amountLabel(asset.initialYen) +
+                    " ／ 毎月" +
+                    amountLabel(asset.monthlyYen) +
+                    (asset.account === "現金"
+                      ? ""
+                      : " ／ 年" + (asset.annualPercent || "―") + "%") +
+                    (asset.events.length
+                      ? " ／ 予定" + asset.events.length + "件"
+                      : "")
+                  }
+                >
+                  <AssetEditor
+                    asset={asset}
+                    assets={availableAssets}
+                    index={index}
+                    startMonth={input.startMonth}
+                    endMonth={endMonth}
+                    errors={result.ok ? undefined : result.errors.get(asset.id)}
+                    onEdit={(patch) =>
+                      setAssets((previous) =>
+                        previous.map((item) =>
+                          item.id === asset.id ? { ...item, ...patch } : item,
+                        ),
+                      )
+                    }
+                    onRemove={
+                      assets.length > 1
+                        ? () => {
+                            if (
+                              window.confirm(
+                                `「${asset.name}」とその予定を削除しますか？`,
+                              )
+                            ) {
+                              setAssets((previous) =>
+                                previous.filter((item) => item.id !== asset.id),
+                              );
+                            }
                           }
-                        }
-                      : undefined
-                  }
-                />
+                        : undefined
+                    }
+                  />
+                </EditorRow>
               ))}
 
               {hasNisa && (
@@ -502,6 +565,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                   <label className="stack nisa-option">
                     NISA枠を超えた分
                     <select
+                      id="nisa-action"
                       value={
                         !autoLimitNisa
                           ? "strict"
@@ -516,6 +580,12 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                       <option value="strict">試算を止めて確認する</option>
                     </select>
                   </label>
+                  {result.ok && result.nisaAdjustments[0] && (
+                    <p className="hint">
+                      最初の枠超過は
+                      {japaneseMonth(result.nisaAdjustments[0].yearMonth)}です。
+                    </p>
+                  )}
                   {autoLimitNisa && taxableOverflow && (
                     <p className="hint">
                       同じ年利で別の課税口座に積み立てます。取り崩しは「枠超過分」を指定できます。
@@ -542,27 +612,6 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
               }
             />
 
-            <button
-              type="button"
-              className="text-button reset-plan"
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    "この計画の資産・取り崩し・目標などの入力をすべて消して初期状態に戻しますか？ 以前の保存データは残ります。",
-                  )
-                )
-                  return;
-                store.endFieldEdit();
-                store.edit((p) => ({ ...newPlan(), id: p.id }));
-                setDetailId("");
-                setTransactionMonth("");
-                setNet(false);
-                setMonthly({ open: false, year: 1, view: "balance" });
-                document.getElementById("inputs")?.scrollIntoView();
-              }}
-            >
-              入力をすべて消す
-            </button>
             <a href="#results" className="primary mobile-back">
               <ArrowUp />
               試算結果に戻る
@@ -571,11 +620,10 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
           {result.ok ? (
             trend && (
               <div className="results-stack">
-                <div className="overview">
+                <div className="overview" ref={rememberOverview}>
                   <Summary
                     result={result}
                     id="results"
-                    showFigures={false}
                     onDetail={showTransactions}
                   />
                   <section className="panel trend" aria-label="資産推移">
@@ -664,18 +712,15 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                   )}
                 </>
               ) : (
-                <div className="result-pending" aria-hidden="true">
-                  <span>試算結果</span>
-                  <strong>― 円</strong>
+                <div className="result-pending" role="status">
+                  <span>入力を確認すると試算が更新されます</span>
                 </div>
               )}
             </section>
           )}
         </div>
         <p className="note">
-          <a href="./guide.html">株のびの使い方と試算例</a>
-          <br />
-          想定利回りに基づく試算です。将来の運用成果を保証するものではありません。
+          想定利回りに基づく試算で、将来の運用成果を保証するものではありません。税額は概算です。
         </p>
       </main>
       {result.ok && trend && (

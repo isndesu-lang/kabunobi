@@ -33,8 +33,7 @@ Chart.register(
   DoughnutController,
   ArcElement,
 );
-const screenColors = ["#007c70", "#65778a"];
-const printColors = ["#236c90", "#6b6a7b"];
+const colors = ["#006e68", "#b25916"] as const;
 const font = "'Yu Gothic UI', 'Meiryo', sans-serif";
 
 export function TrendChart({
@@ -45,7 +44,6 @@ export function TrendChart({
   printHeight?: number;
 }) {
   const print = printHeight !== undefined;
-  const colors = print ? printColors : screenColors;
   const {
     series,
     months,
@@ -70,15 +68,8 @@ export function TrendChart({
           fill: i === 0 ? "start" : false,
           borderColor: colors[i],
           borderWidth: i === 0 ? 3 : 2,
-          borderDash: i ? [6, 4] : [],
-          backgroundColor: ({ chart }) => {
-            if (i !== 0) return colors[i];
-            if (print) return "rgba(42, 121, 150, 0.10)";
-            const fill = chart.ctx.createLinearGradient(0, 0, 0, chart.height);
-            fill.addColorStop(0, "rgba(0, 152, 127, 0.25)");
-            fill.addColorStop(1, "rgba(0, 152, 127, 0.02)");
-            return fill;
-          },
+          borderDash: i ? [8, 5] : [],
+          backgroundColor: i ? colors[i] : "rgba(0,110,104,0.065)",
           pointBackgroundColor: colors[i],
           pointBorderColor: "#fff",
           pointBorderWidth: 1.5,
@@ -127,7 +118,7 @@ export function TrendChart({
             ticks: {
               padding: 9,
               maxTicksLimit: 6,
-              color: "#60748a",
+              color: "#526679",
               font: { family: font, size: print ? 11 : 12 },
               callback: (n) =>
                 empty && Number(n) !== 0
@@ -158,7 +149,7 @@ export function TrendChart({
       },
     });
     return () => chart.destroy();
-  }, [months, series, print, colors, scale, empty, suggestedMin, suggestedMax]);
+  }, [months, series, print, scale, empty, suggestedMin, suggestedMax]);
   const title = (selected?.name ?? "総資産") + "の推移";
   return (
     <>
@@ -300,6 +291,7 @@ export function GoalCard({
       )}
       {goal.yen && (
         <p role="status" className={percent ? "goal-result" : "error"}>
+          {percent && "目標到達時期　"}
           {goalStatus(result, goal)}
         </p>
       )}
@@ -368,14 +360,13 @@ export default function ProjectionChart({
       {firstStep ? (
         <div className="first-step">
           <p>
-            毎月の積立額と想定年利を入れると、
+            積立額の変更やNISA枠を反映して、
             <br />
-            資産の増え方をグラフで確認できます。
+            取り崩した後の残高まで試算できます。
           </p>
           <button className="primary" type="button" onClick={firstStep}>
             積立額を入力する
           </button>
-          <a href="./guide.html">試算例を見る</a>
         </div>
       ) : (
         <TrendChart trend={trend} />

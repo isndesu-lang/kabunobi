@@ -8,7 +8,7 @@ import { withOverflowAccounts } from "./engine/portfolio";
 import { nisaBucket, buckets, bucketNames } from "./engine/nisa";
 import { japaneseMonth } from "./YearMonthField";
 import { formatRate, yen } from "./settlementDisplay";
-import { Summary, Breakdown } from "./ResultSummary";
+import { Summary, Breakdown, KeyFigures } from "./ResultSummary";
 import { TrendChart } from "./ProjectionChart";
 import type { Trend } from "./trend";
 
@@ -95,6 +95,7 @@ export default function PrintReport({
           trend={trend}
           printHeight={hasNotices ? 185 : compact ? 229 : 282}
         />
+        <KeyFigures result={result} />
       </section>
       <section className="reporting">
         <Breakdown result={result} />

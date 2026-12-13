@@ -185,7 +185,10 @@ export default function AssetEditor({
       </div>
       {cash && (
         <details className="asset-events">
-          <summary>現金の最低保有額・補充元</summary>
+          <summary>
+            手元に残す現金
+            {asset.minimumYen && asset.minimumYen !== "0" ? "（設定済み）" : ""}
+          </summary>
           <label>
             最低保有額（円）
             <input
@@ -196,17 +199,22 @@ export default function AssetEditor({
             />
           </label>
           <p className="hint">
-            最低額を超える現金を使えます。月末に足りない分は、選んだ投資資産を上から順に売って補います。
+            この金額を残して現金を使います。
+            {assets.some((a) => a.account !== "現金") &&
+              "補充元を選ぶと、月末の不足分を上から順に売って補います。"}
           </p>
-          <SourceEditor
-            assets={assets.filter((a) => a.account !== "現金")}
-            sources={(asset.refillFrom ?? []).map((assetId) => ({
-              assetId,
-              weight: "",
-            }))}
-            weighted={false}
-            onChange={(v) => onEdit({ refillFrom: v.map((s) => s.assetId) })}
-          />
+          {assets.some((a) => a.account !== "現金") ||
+          asset.refillFrom?.length ? (
+            <SourceEditor
+              assets={assets.filter((a) => a.account !== "現金")}
+              sources={(asset.refillFrom ?? []).map((assetId) => ({
+                assetId,
+                weight: "",
+              }))}
+              weighted={false}
+              onChange={(v) => onEdit({ refillFrom: v.map((s) => s.assetId) })}
+            />
+          ) : null}
         </details>
       )}
       {(errors?.minimumYen || errors?.refillFrom) && (

@@ -92,8 +92,10 @@ function Notices({
       )}
       {first && (
         <p>
-          NISA枠に合わせて{japaneseMonth(first.yearMonth)}
-          から購入を調整。期間中に
+          <b>
+            {japaneseMonth(first.yearMonth)}に{first.reason}を超えます。
+          </b>
+          期間中に
           {redirected ? "課税口座で購入した超過分" : "見送った金額"}は
           <b>
             {shortageYen(
@@ -104,6 +106,15 @@ function Notices({
             )}
           </b>
           です。{detail(first.yearMonth)}
+          {onDetail && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => document.getElementById("nisa-action")?.focus()}
+            >
+              超過分の設定を変更
+            </button>
+          )}
         </p>
       )}
     </div>
@@ -114,12 +125,10 @@ export function Summary({
   result,
   id,
   onDetail,
-  showFigures = true,
 }: {
   result: Projection;
   id?: string;
   onDetail?: DetailLink;
-  showFigures?: boolean;
 }) {
   const duration = durationLabel(result.rows.length);
   const amount = yen(result.balance).slice(0, -1);
@@ -151,7 +160,6 @@ export function Summary({
           </strong>
         </div>
       </div>
-      {showFigures && <KeyFigures result={result} />}
       <Notices result={result} onDetail={onDetail} />
     </section>
   );

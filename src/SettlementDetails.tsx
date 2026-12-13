@@ -1,6 +1,6 @@
 import YearMonthField from "./YearMonthField";
 import type { PortfolioResult } from "./engine/portfolio";
-import { taxSources } from "./engine/taxPolicy";
+import { nisaLimits, taxSources } from "./engine/taxPolicy";
 import { shortageYen, yen } from "./settlementDisplay";
 import { zero } from "./engine/monthly";
 
@@ -141,22 +141,38 @@ export default function SettlementDetails({
           ))}
           {limits && (
             <dl className="totals nisa-totals">
-              <div>
-                <dt>つみたて枠の年内残り</dt>
-                <dd>{yen(limits.regularAnnual)}</dd>
-              </div>
-              <div>
-                <dt>成長枠の年内残り</dt>
-                <dd>{yen(limits.growthAnnual)}</dd>
-              </div>
-              <div>
-                <dt>非課税保有限度額の残り</dt>
-                <dd>{yen(limits.total)}</dd>
-              </div>
-              <div>
-                <dt>うち成長投資枠の残り</dt>
-                <dd>{yen(limits.growth)}</dd>
-              </div>
+              {(
+                [
+                  [
+                    "つみたて枠（年間）",
+                    limits.regularAnnual,
+                    nisaLimits.annual.regular,
+                  ],
+                  [
+                    "成長枠（年間）",
+                    limits.growthAnnual,
+                    nisaLimits.annual.growth,
+                  ],
+                  ["非課税保有限度額", limits.total, nisaLimits.total],
+                  ["うち成長投資枠", limits.growth, nisaLimits.growth],
+                ] as const
+              ).map(([title, left, limit]) => {
+                const used = limit.minus(left);
+                return (
+                  <div key={title}>
+                    <dt>{title}</dt>
+                    <dd>
+                      残り {yen(left)}
+                      <progress
+                        aria-label={title + "の使用額"}
+                        max={limit.toNumber()}
+                        value={used.toNumber()}
+                      />
+                      <small>使用済み {yen(used)}</small>
+                    </dd>
+                  </div>
+                );
+              })}
             </dl>
           )}
           {limits && (
