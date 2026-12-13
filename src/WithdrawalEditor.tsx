@@ -245,12 +245,34 @@ export default function WithdrawalEditor({
               }}
             />
             <div className="fields stack-fields">
+              {canTax && (
+                <label>
+                  指定する金額の基準
+                  <select
+                    value={r.unit}
+                    onChange={(e) =>
+                      edit(r.id, { unit: e.target.value as Withdrawal["unit"] })
+                    }
+                  >
+                    <option value="gross">売却額（税引前）</option>
+                    <option value="net">手取り額（税引後）</option>
+                  </select>
+                </label>
+              )}
               <AmountField
                 key={r.kind}
                 error={
                   error?.id === r.id && error.amount ? error.reason : undefined
                 }
-                label={rate ? "年間取り崩し率" : "取り崩し額"}
+                label={
+                  rate
+                    ? "年間取り崩し率"
+                    : !canTax
+                      ? "取り崩し額"
+                      : r.unit === "net"
+                        ? "手取り額（税引後）"
+                        : "売却額（税引前）"
+                }
                 unit={rate ? "%" : "円"}
                 value={r.value}
                 placeholder={rate ? "例 4" : "例 50,000"}
@@ -322,20 +344,6 @@ export default function WithdrawalEditor({
                   >
                     <option value="priority">上から優先順</option>
                     <option value="weighted">割合で指定</option>
-                  </select>
-                </label>
-              )}
-              {canTax && (
-                <label>
-                  指定する金額の基準
-                  <select
-                    value={r.unit}
-                    onChange={(e) =>
-                      edit(r.id, { unit: e.target.value as Withdrawal["unit"] })
-                    }
-                  >
-                    <option value="gross">売却額（税引前）</option>
-                    <option value="net">手取り額（税引後）</option>
                   </select>
                 </label>
               )}

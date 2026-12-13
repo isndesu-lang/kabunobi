@@ -1,5 +1,4 @@
 import YearMonthField from "./YearMonthField";
-import { useState } from "react";
 import type { PortfolioResult } from "./engine/portfolio";
 import { taxSources } from "./engine/taxPolicy";
 import { shortageYen, yen } from "./settlementDisplay";
@@ -7,10 +6,13 @@ import { zero } from "./engine/monthly";
 
 export default function SettlementDetails({
   result,
+  selected,
+  onSelect,
 }: {
   result: Extract<PortfolioResult, { ok: true }>;
+  selected: string;
+  onSelect: (month: string) => void;
 }) {
-  const [selected, setSelected] = useState("");
   const months = result.nisa.length
     ? result.nisa.map((n) => n.yearMonth)
     : [
@@ -20,51 +22,42 @@ export default function SettlementDetails({
       ].sort();
   const month = months.includes(selected)
     ? selected
-    : (result.records[0]?.yearMonth ?? months.at(-1));
+    : (result.nisaAdjustments[0]?.yearMonth ??
+      result.records[0]?.yearMonth ??
+      months.at(-1));
   const records = result.records.filter((r) => r.yearMonth === month);
   const purchases = result.cashPurchases.filter((r) => r.yearMonth === month);
-  const missingPurchase = result.cashPurchases.find((r) => r.shortage.gt(0));
+  const adjustments = result.nisaAdjustments.filter(
+    (r) => r.yearMonth === month,
+  );
   const limits = result.nisa.find((n) => n.yearMonth === month);
-  const names = new Map(
-    result.assets.map((a, i) => [a.id, a.name + "（資産" + (i + 1) + "）"]),
-  );
-  const firstShort = result.records.find((r) => !r.reserve && r.shortage.gt(0));
-  const firstReserveShort = result.records.find(
-    (r) => r.reserve && r.shortage.gt(0),
-  );
+  const names = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const a of result.assets) {
+    const label = a.name + "（" + a.account + "）";
+    names.set(a.id, seen.has(label) ? label + " #" + (names.size + 1) : label);
+    seen.add(label);
+  }
   return (
     <>
       {months.length > 0 && (
         <>
           <h3>取引明細{result.nisa.length > 0 && "・NISA枠"}</h3>
-          {missingPurchase && (
-            <p className="error">
-              {missingPurchase.yearMonth}に購入資金が不足します（
-              {names.get(missingPurchase.asset)}、
-              {shortageYen(missingPurchase.shortage)}）。
-            </p>
-          )}
-          {firstShort && (
-            <p className="error">
-              取り崩しの最初の不足は{firstShort.yearMonth}（{firstShort.label}、
-              {shortageYen(firstShort.shortage)}）です。
-            </p>
-          )}
-          {firstReserveShort && (
-            <p className="error">
-              現金の最低額に初めて届かない月は{firstReserveShort.yearMonth}（
-              {names.get(firstReserveShort.destination)}、
-              {shortageYen(firstReserveShort.shortage)}不足）です。
-            </p>
-          )}
           {month && (
             <YearMonthField
               label="明細の年月"
               value={month}
               choices={months}
-              onChange={setSelected}
+              onChange={onSelect}
             />
           )}
+          {adjustments.map((a, i) => (
+            <p className="hint" key={i}>
+              {names.get(a.asset)}の{a.kind === "lumpSum" ? "一括投資" : "積立"}
+              は、{a.reason}に合わせて
+              {yen(a.amount)}を購入し、{shortageYen(a.skipped)}を見送りました。
+            </p>
+          ))}
           {purchases.map((p, i) => (
             <p className="hint" key={i}>
               {names.get(p.source)}から{names.get(p.asset)}を
@@ -162,6 +155,11 @@ export default function SettlementDetails({
                 <dd>{yen(limits.growth)}</dd>
               </div>
             </dl>
+          )}
+          {limits && (
+            <p className="hint">
+              年間枠と保有限度額の両方が残っている範囲で購入できます。自動調整時は一括投資、積立の順で、同じ種類は上の資産から枠を使います。見送った分は翌月に上乗せしません。
+            </p>
           )}
         </>
       )}

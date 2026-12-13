@@ -560,6 +560,195 @@ describe("定額・定率・一括と現金", () => {
   });
 });
 
+describe("年利変更と入金", () => {
+  it.each(["start", "end"] as const)(
+    "0%をまたぐ年利変更でも、残高と元本はそれぞれの手計算と一致する（月%s）",
+    (timing) => {
+      const r = simulate(
+        [
+          asset("fund", {
+            initialYen: "1000000",
+            annualPercent: "10",
+            events: [
+              { id: "1", kind: "rate", month: "2040-01", value: "0" },
+              { id: "2", kind: "lumpSum", month: "2040-02", value: "200000" },
+              { id: "3", kind: "rate", month: "2041-01", value: "-10" },
+            ],
+          }),
+        ],
+        [],
+        { ...period, years: "3", months: "0", timing },
+      );
+      expect(r.rows[11]!.balance.toNumber()).toBe(1100000);
+      expect(r.rows[23]!.balance.toNumber()).toBe(1300000);
+      expect(r.balance.toNumber()).toBe(1170000);
+      expect(r.principal.toNumber()).toBe(1200000);
+      expect(r.basis.eq(r.principal)).toBe(true);
+    },
+  );
+});
+describe("NISAの購入額を残り枠に合わせる", () => {
+  function capped(
+    assets: Asset[],
+    settings = period,
+    withdrawals: Withdrawal[] = [],
+    nisaOpening?: NisaOpening,
+  ) {
+    const r = calculatePortfolio(settings, assets, {
+      autoLimitNisa: true,
+      withdrawals,
+      nisaOpening,
+    });
+    if (!r.ok) throw new Error(r.message);
+    return r;
+  }
+  it.each([regular, nisa])(
+    "年間枠に達したらその年だけ停止し、翌年は元の月額で購入する（$id）",
+    (a) => {
+      const max = a === regular ? 1200000 : 2400000;
+      const monthly = max / 2 + 100;
+      const r = capped([{ ...a, monthlyYen: String(monthly) }], {
+        ...period,
+        startMonth: "2039-10",
+        months: "4",
+      });
+      expect(r.rows.map((m) => m.contribution.toNumber())).toEqual([
+        monthly,
+        max - monthly,
+        0,
+        monthly,
+      ]);
+      expect(r.nisaAdjustments.map((m) => m.skipped.toNumber())).toEqual([
+        200,
+        monthly,
+      ]);
+      expect(r.principal.toNumber()).toBe(max + monthly);
+      expect(r.balance.eq(r.principal)).toBe(true);
+      expect(r.basis.eq(r.principal)).toBe(true);
+    },
+  );
+  it("全体の残枠はID順ではなく一括、積立の順、同種は登録順で分ける", () => {
+    const r = capped([
+      { ...regular, id: "z", initialYen: "6000000", monthlyYen: "500" },
+      { ...regular, id: "a", monthlyYen: "400" },
+      {
+        ...nisa,
+        initialYen: "11999000",
+        events: [
+          { id: "e", kind: "lumpSum", month: period.startMonth, value: "700" },
+        ],
+      },
+    ]);
+    expect(r.assets.map((a) => a.rows[0]!.contribution.toNumber())).toEqual([
+      300, 0, 0,
+    ]);
+    expect(r.lumpSum.toNumber()).toBe(700);
+    expect(r.balance.toNumber()).toBe(18000000);
+    expect(r.nisa[0]!.total.isZero()).toBe(true);
+    expect(r.nisaAdjustments.map((m) => m.skipped.toNumber())).toEqual([
+      200, 400,
+    ]);
+  });
+  it.each(["start", "end"] as const)(
+    "現金は買った分だけ減り、残りは次の資産に使える（月%s）",
+    (timing) => {
+      const r = capped(
+        [
+          { ...cash, initialYen: "5000", minimumYen: "1000" },
+          {
+            ...nisa,
+            initialYen: "11998000",
+            monthlyYen: "6000",
+            fundingCashId: "cash",
+          },
+          asset("other", { monthlyYen: "3000", fundingCashId: "cash" }),
+        ],
+        { ...period, timing },
+      );
+      expect(
+        r.cashPurchases.map((p) => [
+          p.amount.toNumber(),
+          p.shortage.toNumber(),
+        ]),
+      ).toEqual([
+        [2000, 2000],
+        [2000, 1000],
+      ]);
+      expect(r.nisaAdjustments[0]!.skipped.toNumber()).toBe(2000);
+      expect(r.assets.map((a) => a.balance.toNumber())).toEqual([
+        1000, 12000000, 2000,
+      ]);
+      expect(r.balance.toNumber()).toBe(12003000);
+      expect(r.gain.isZero()).toBe(true);
+    },
+  );
+  it("成長枠を売却しても年内は満額のまま。年明けに売却分の取得額だけ使える", () => {
+    const r = capped(
+      [
+        {
+          ...nisa,
+          initialYen: "18000000",
+          initialCostYen: "12000000",
+          monthlyYen: "300000",
+        },
+      ],
+      { ...period, startMonth: "2039-11", months: "3" },
+      [
+        rule({
+          startMonth: "2039-11",
+          sources: [{ assetId: "nisa", weight: "100" }],
+        }),
+      ],
+    );
+    expect(r.rows.map((m) => m.contribution.toNumber())).toEqual([
+      0, 0, 200000,
+    ]);
+    expect(r.basis.toNumber()).toBe(12000000);
+    expect(r.tax.isZero()).toBe(true);
+    expect(r.balance.toNumber()).toBe(17900000);
+  });
+  it("既存の年内購入と計画外保有を引き、停止・再開や年利の変更は保持する", () => {
+    const r = capped(
+      [
+        {
+          ...regular,
+          monthlyYen: "30000",
+          events: [
+            { id: "1", kind: "pause", month: "2039-12", value: "" },
+            { id: "2", kind: "resume", month: "2040-01", value: "20000" },
+            { id: "3", kind: "rate", month: "2040-01", value: "-10" },
+          ],
+        },
+      ],
+      { ...period, startMonth: "2039-11", months: "3" },
+      [],
+      { regular: { bought: "1199999", outside: "1199999" } },
+    );
+    expect(r.rows.map((m) => m.contribution.toNumber())).toEqual([1, 0, 20000]);
+    expect(r.nisaAdjustments).toHaveLength(1);
+    expect(r.nisa.at(-1)!.total.toNumber()).toBe(16780000);
+    expect(r.balance.lt(20001)).toBe(true);
+  });
+  it("開始時点の枠超過やつみたて枠の一括購入は自動変更しない", () => {
+    expect(() => capped([{ ...nisa, initialYen: "12000001" }])).toThrow(
+      /保有限度額/,
+    );
+    const bad = calculatePortfolio(
+      period,
+      [
+        {
+          ...regular,
+          events: [
+            { id: "e", kind: "lumpSum", month: period.startMonth, value: "1" },
+          ],
+        },
+      ],
+      { autoLimitNisa: true },
+    );
+    expect(bad.ok).toBe(false);
+  });
+});
+
 describe("1人分の成人NISA枠", () => {
   it.each([
     [regular, "1200000"],

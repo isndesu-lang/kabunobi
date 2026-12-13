@@ -32,6 +32,21 @@ function projection(
   return r;
 }
 describe("計画の初期値と保存", () => {
+  it("NISAの自動調整は新規でオン、旧版は未指定のまま読み、文字列の真偽値は拒否する", () => {
+    const lib = newLibrary();
+    const plan = lib.plans[0]!;
+    expect(plan.autoLimitNisa).toBe(true);
+    plan.autoLimitNisa = false;
+    expect(decodeLibrary(JSON.stringify(lib)).plans[0]!.autoLimitNisa).toBe(
+      false,
+    );
+    delete plan.autoLimitNisa;
+    expect(
+      decodeLibrary(JSON.stringify(lib)).plans[0]!.autoLimitNisa,
+    ).toBeUndefined();
+    Object.assign(plan, { autoLimitNisa: "false" });
+    expect(() => decodeLibrary(JSON.stringify(lib))).toThrow(/値の型/);
+  });
   it("開始月は端末の今月、初期値は1年・0円・0.0%になる", () => {
     const now = new Date();
     const plan = newPlan();

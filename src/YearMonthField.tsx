@@ -119,14 +119,14 @@ export default function YearMonthField({
                 年
               </option>
             )}
+            {!min && !max && !choices && (
+              <option value="input">年を直接入力</option>
+            )}
             {years.map((y) => (
               <option key={y} value={y}>
                 {y}年
               </option>
             ))}
-            {!min && !max && !choices && (
-              <option value="input">年を直接入力</option>
-            )}
           </select>
         )}
         {fixedMonth ? (

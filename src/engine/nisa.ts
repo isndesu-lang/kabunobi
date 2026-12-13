@@ -1,5 +1,5 @@
 import type { Decimal } from "decimal.js";
-import { zero } from "./monthly";
+import { Amount, zero } from "./monthly";
 import { moneyError, readYen } from "./planInputs";
 import { nisaLimits, policyStartYear, type NisaBucket } from "./taxPolicy";
 
@@ -49,8 +49,16 @@ export class NisaLedger {
         return (
           label + "の年内購入額が保有簿価と年内売却簿価の合計を超えています。"
         );
-      const issue = this.limitError(bucket);
-      if (issue) return label + "：" + issue;
+      const limit = this.capacity(bucket);
+      if (limit.value.lt(0))
+        return (
+          label +
+          "：" +
+          limit.name +
+          "を" +
+          excess(limit.value.negated()) +
+          "超えます。"
+        );
       const priorLimit = nisaLimits.annual[bucket].times(
         year - policyStartYear,
       );
@@ -67,29 +75,33 @@ export class NisaLedger {
     for (const b of buckets) this.occupied[b] = held[b].plus(this.outside[b]);
   }
 
-  purchase(bucket: NisaBucket, amount: Decimal) {
-    this.annual[bucket] = this.annual[bucket].plus(amount);
-    this.occupied[bucket] = this.occupied[bucket].plus(amount);
-    return this.limitError(bucket);
+  private capacity(bucket: NisaBucket) {
+    const left = this.remaining();
+    const limits = [
+      {
+        name: bucketNames[bucket] + "の年間投資枠",
+        value: bucket === "growth" ? left.growthAnnual : left.regularAnnual,
+      },
+      ...(bucket === "growth"
+        ? [{ name: "成長投資枠の保有限度額", value: left.growth }]
+        : []),
+      { name: "NISA全体の保有限度額", value: left.total },
+    ];
+    return limits.reduce((a, b) => (a.value.lte(b.value) ? a : b));
   }
 
-  private limitError(bucket: NisaBucket) {
-    const annualOver = this.annual[bucket].minus(nisaLimits.annual[bucket]);
-    if (annualOver.gt(0))
-      return (
-        bucketNames[bucket] +
-        "の年間投資枠を" +
-        excess(annualOver) +
-        "超えます。"
-      );
-    const growthOver = this.occupied.growth.minus(nisaLimits.growth);
-    if (growthOver.gt(0))
-      return "成長投資枠の保有限度額を" + excess(growthOver) + "超えます。";
-    const totalOver = this.occupied.regular
-      .plus(this.occupied.growth)
-      .minus(nisaLimits.total);
-    if (totalOver.gt(0))
-      return "NISA全体の保有限度額を" + excess(totalOver) + "超えます。";
+  purchase(bucket: NisaBucket, requested: Decimal, autoLimit: boolean) {
+    const limit = this.capacity(bucket);
+    const amount = Amount.min(requested, Amount.max(zero, limit.value));
+    const skipped = requested.minus(amount);
+    if (!autoLimit && skipped.gt(0))
+      return {
+        ok: false as const,
+        message: limit.name + "を" + excess(skipped) + "超えます。",
+      };
+    this.annual[bucket] = this.annual[bucket].plus(amount);
+    this.occupied[bucket] = this.occupied[bucket].plus(amount);
+    return { ok: true as const, amount, skipped, reason: limit.name };
   }
 
   remaining() {

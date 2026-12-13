@@ -80,6 +80,7 @@ export default function AssetEditor({
       {errors?.name && <p className="error">{errors.name}</p>}
       <AmountField
         label="初期資産額"
+        labelNote={cash ? undefined : "現在の評価額"}
         emptyAsZero
         value={asset.initialYen}
         unit="円"
@@ -100,20 +101,26 @@ export default function AssetEditor({
                 })
               }
             />
-            購入時の金額を別に設定する
+            購入時の金額が現在の評価額と違う
           </label>
           {asset.initialCostYen !== undefined && (
-            <AmountField
-              label="購入時の金額"
-              value={asset.initialCostYen}
-              unit="円"
-              error={errors?.initialCostYen}
-              onChange={(initialCostYen) => onEdit({ initialCostYen })}
-            />
+            <>
+              <AmountField
+                label="購入時の金額"
+                value={asset.initialCostYen}
+                unit="円"
+                error={errors?.initialCostYen}
+                onChange={(initialCostYen) => onEdit({ initialCostYen })}
+              />
+              <p className="hint">
+                100万円で買って今150万円なら、初期資産額は150万円、購入時の金額は100万円です。
+              </p>
+            </>
           )}
         </>
       )}
       <AmountField
+        inputId={index === 0 ? "first-monthly" : undefined}
         label="毎月の積立額"
         emptyAsZero
         value={asset.monthlyYen}

@@ -1,6 +1,8 @@
 import type { Decimal } from "decimal.js";
 import type { Projection } from "./engine/results";
-import { yen } from "./settlementDisplay";
+import { shortageYen, yen } from "./settlementDisplay";
+import { japaneseMonth } from "./YearMonthField";
+import { zero } from "./engine/monthly";
 
 function durationLabel(months: number) {
   const years = Math.floor(months / 12);
@@ -33,7 +35,88 @@ function Gain({
   );
 }
 
-export function Summary({ result, id }: { result: Projection; id?: string }) {
+type DetailLink = (month: string) => void;
+
+function Notices({
+  result,
+  onDetail,
+}: {
+  result: Projection;
+  onDetail?: DetailLink;
+}) {
+  const short = result.records.find((r) => !r.reserve && r.shortage.gt(0));
+  const reserve = result.records.find((r) => r.reserve && r.shortage.gt(0));
+  const cash = result.cashPurchases.find((p) => p.shortage.gt(0));
+  const first = result.nisaAdjustments[0];
+  if (!short && !reserve && !cash && !first) return null;
+  function detail(month: string) {
+    return (
+      onDetail && (
+        <button
+          type="button"
+          className="text-button"
+          aria-label={japaneseMonth(month) + "の明細"}
+          onClick={() => onDetail(month)}
+        >
+          明細を見る
+        </button>
+      )
+    );
+  }
+  return (
+    <div className="notices" role="status">
+      {short && (
+        <p>
+          <strong>取り崩しが{shortageYen(short.shortage)}不足</strong>
+          <span>
+            最初の不足は{japaneseMonth(short.yearMonth)}。
+            {short.unit === "net" ? "手取り" : "売却・出金"}は指定
+            {yen(short.target)}に対して{yen(short.target.minus(short.shortage))}
+            です。
+          </span>
+          {detail(short.yearMonth)}
+        </p>
+      )}
+      {reserve && (
+        <p>
+          <strong>現金の最低額まで{shortageYen(reserve.shortage)}不足</strong>（
+          {japaneseMonth(reserve.yearMonth)}）{detail(reserve.yearMonth)}
+        </p>
+      )}
+      {cash && (
+        <p>
+          <strong>購入資金が{shortageYen(cash.shortage)}不足</strong>（
+          {japaneseMonth(cash.yearMonth)}）{detail(cash.yearMonth)}
+        </p>
+      )}
+      {first && (
+        <p>
+          NISA枠に合わせて{japaneseMonth(first.yearMonth)}
+          から購入を調整。期間中に見送った金額は
+          <b>
+            {shortageYen(
+              result.nisaAdjustments.reduce(
+                (sum, r) => sum.plus(r.skipped),
+                zero,
+              ),
+            )}
+          </b>
+          です。{detail(first.yearMonth)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function Summary({
+  result,
+  id,
+  onDetail,
+}: {
+  result: Projection;
+  id?: string;
+  onDetail?: DetailLink;
+}) {
   const duration = durationLabel(result.rows.length);
   const amount = yen(result.balance).slice(0, -1);
   const netAmount = yen(result.afterTax).slice(0, -1);
@@ -55,7 +138,9 @@ export function Summary({ result, id }: { result: Projection; id?: string }) {
           </div>
         </div>
         <div className="after-tax">
-          <h2>全売却後の手取り</h2>
+          <h2>
+            運用終了時の手取り<span>（全売却）</span>
+          </h2>
           <strong className={netAmount.length > 13 ? "large-value" : ""}>
             {netAmount}
             <span>円</span>
@@ -70,6 +155,7 @@ export function Summary({ result, id }: { result: Projection; id?: string }) {
         <Gain value={result.gain} basis="税引前" />
         <Gain value={result.gainAfterSale} basis="税引後" />
       </dl>
+      <Notices result={result} onDetail={onDetail} />
     </section>
   );
 }
@@ -89,7 +175,7 @@ export function Breakdown({ result }: { result: Projection }) {
           <dd>{yen(result.sold)}</dd>
         </div>
         <div>
-          <dt>累計取り崩し額</dt>
+          <dt>累計支出額</dt>
           <dd>{yen(result.spent)}</dd>
         </div>
         <div>
@@ -97,6 +183,11 @@ export function Breakdown({ result }: { result: Projection }) {
           <dd>{yen(result.tax)}</dd>
         </div>
       </dl>
+      {result.sold.gt(0) && (
+        <p className="hint">
+          売却額は税引前の合計です。手取りのうち現金に移した分は、支出に含みません。
+        </p>
+      )}
       <p className="hint">
         税引後の金額には、全売却時の追加税額 {yen(remainingTax)}{" "}
         を反映しています。

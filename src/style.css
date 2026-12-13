@@ -316,6 +316,11 @@ select[aria-invalid="true"] {
 }
 .header-actions button {
   height: 38px;
+  white-space: nowrap;
+}
+.header-actions button:disabled {
+  color: var(--muted);
+  opacity: 1;
 }
 .header-actions button:hover {
   text-decoration: underline;
@@ -389,7 +394,7 @@ select[aria-invalid="true"] {
   gap: 19px;
 }
 .controls .panel {
-  background: #f7f9fa;
+  background: #fafaf9;
   padding: 0 var(--pad) 16px;
   border: 1px solid var(--line);
 }
@@ -397,8 +402,8 @@ select[aria-invalid="true"] {
   margin: -1px calc(-1 * var(--pad) - 1px) 15px;
   padding: 5px var(--pad);
   min-height: 42px;
-  background: #e6eef2;
-  border-top: 2px solid #6d98ad;
+  background: #f0f1ee;
+  border-top: 2px solid #537582;
   border-bottom: 1px solid var(--line);
   color: var(--navy);
 }
@@ -451,6 +456,64 @@ select[aria-invalid="true"] {
   border-top: 1px solid var(--line);
   margin: 32px auto 0;
   padding: 19px 0 35px;
+}
+.note a {
+  min-height: 32px;
+}
+.first-step {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 40px 0;
+  color: var(--navy);
+  text-align: center;
+  line-height: 1.8;
+}
+.first-step .primary {
+  min-height: 42px;
+  border-radius: 4px;
+}
+.first-step a {
+  font-size: 14px;
+}
+.nisa-option {
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--navy);
+  white-space: normal;
+}
+.notices {
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.notices strong {
+  color: var(--red);
+  margin-right: 0.6em;
+}
+.notices p + p {
+  margin-top: 4px;
+}
+@container (width < 510px) {
+  .notices strong {
+    display: block;
+  }
+}
+.investment .amount-field label small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.notices .text-button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#transactions {
+  scroll-margin-top: 12px;
+}
+.withdrawal .amount-field {
+  grid-template-columns: 45% minmax(0, 1fr);
 }
 a.brand {
   text-decoration: none;
@@ -725,7 +788,7 @@ input[type="range"]::-moz-range-thumb {
 .investment .check-line {
   display: flex;
   justify-content: flex-end;
-  font-size: 12px;
+  font-size: 13px;
   margin-top: 7px;
 }
 .amount-field {
@@ -934,7 +997,7 @@ summary:hover {
 .key-figures {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  background: #f3f6f7;
+  background: #f5f6f3;
   padding: 11px 0 13px;
 }
 .key-figures > div {
@@ -1094,6 +1157,7 @@ dd {
 }
 .chart-wrap {
   position: relative;
+  overflow: clip;
   height: clamp(235px, 20vw, 300px);
 }
 /* 年ごとに最大12行。明細内にスクロール領域を作らない。 */
@@ -1534,6 +1598,14 @@ details p {
     margin-left: 0;
   }
 }
+@media (max-width: 1050px) {
+  .header-actions .save-state {
+    display: none;
+  }
+  .header-actions {
+    gap: 10px;
+  }
+}
 @media (max-width: 960px) {
   .pair {
     grid-template-columns: minmax(0, 1fr);
@@ -1622,6 +1694,19 @@ details p {
     font-size: 16px;
   }
 }
+@media (max-width: 775px) {
+  .header-inner {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-block: 9px;
+  }
+  .site-description {
+    order: 1;
+    flex-basis: 100%;
+    padding-left: 0;
+    border-left: 0;
+  }
+}
 @media (max-width: 650px) {
   :root {
     --pad: 16px;
@@ -1644,11 +1729,13 @@ details p {
     margin-bottom: 12px;
   }
   .header-actions {
-    gap: 12px;
+    gap: 9px;
     font-size: 13px;
   }
-  .header-actions .save-state {
-    display: none;
+  .first-step {
+    font-size: 14px;
+    padding: 16px 0 4px;
+    gap: 8px;
   }
   .export-button {
     padding: 0 9px;
@@ -1759,6 +1846,12 @@ details p {
   }
 }
 @media (max-width: 380px) {
+  .header-actions {
+    gap: 8px;
+  }
+  .header-actions .export-button {
+    padding-inline: 5px;
+  }
   :root {
     --pad: 13px;
   }
@@ -1904,6 +1997,17 @@ details p {
   .print-report p {
     margin-top: 2mm;
     break-inside: avoid;
+  }
+  .print-report .notices {
+    font-size: 9pt;
+    padding: 1mm 0;
+  }
+  .print-report .notices p {
+    margin-top: 0.5mm;
+  }
+  .print-report .reporting .hint {
+    font-size: 9pt;
+    margin-top: 1mm;
   }
   .print-report footer {
     font-size: 9pt;

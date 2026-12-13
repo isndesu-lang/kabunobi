@@ -55,9 +55,10 @@ export default function PrintReport({
     plan.withdrawals.length > 0 ||
     plan.assets.some((a) => a.events.length > 0);
   const label = (id: string) => plan.assets.find((a) => a.id === id)?.name;
-  const issue =
-    result.records.find((r) => r.shortage.gt(0)) ??
-    result.cashPurchases.find((p) => p.shortage.gt(0));
+  const hasNotices =
+    result.nisaAdjustments.length > 0 ||
+    result.records.some((r) => r.shortage.gt(0)) ||
+    result.cashPurchases.some((r) => r.shortage.gt(0));
   return (
     <article
       className={compact ? "print-report compact-report" : "print-report"}
@@ -85,7 +86,10 @@ export default function PrintReport({
             </span>
           )}
         </h2>
-        <TrendChart trend={trend} printHeight={compact ? 229 : 282} />
+        <TrendChart
+          trend={trend}
+          printHeight={hasNotices ? 185 : compact ? 229 : 282}
+        />
       </section>
       <section className="reporting">
         <Breakdown result={result} />
@@ -96,7 +100,6 @@ export default function PrintReport({
             {goalStatus(result, plan.goal)}
           </p>
         )}
-        {issue && <p>残高が不足した月があります。取引明細をご確認ください。</p>}
       </section>
       <h2>資産別の条件と結果</h2>
       <table>

@@ -303,13 +303,16 @@ export default function ProjectionChart({
   trend,
   onAsset,
   onNet,
+  onStart,
 }: {
   result: Projection;
   trend: Trend;
   onAsset: (id: string) => void;
   onNet: (value: boolean) => void;
+  onStart?: () => void;
 }) {
   const { selected, showNet, taxApplies } = trend;
+  const firstStep = trend.axis.empty && onStart;
   return (
     <div className="projection">
       <div className="panel-heading">
@@ -329,7 +332,7 @@ export default function ProjectionChart({
               ))}
             </select>
           )}
-          {taxApplies && (
+          {taxApplies && !firstStep && (
             <div
               className="segments"
               role="group"
@@ -353,7 +356,21 @@ export default function ProjectionChart({
           )}
         </div>
       </div>
-      <TrendChart trend={trend} />
+      {firstStep ? (
+        <div className="first-step">
+          <p>
+            毎月の積立額と想定年利を入れると、
+            <br />
+            資産の増え方をグラフで確認できます。
+          </p>
+          <button className="primary" type="button" onClick={firstStep}>
+            積立額を入力する
+          </button>
+          <a href="./guide.html">試算例を見る</a>
+        </div>
+      ) : (
+        <TrendChart trend={trend} />
+      )}
     </div>
   );
 }

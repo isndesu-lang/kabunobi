@@ -38,6 +38,11 @@ export function usePlanLibrary() {
   const [conflict, setConflict] = useState(false);
   const [failure, setFailure] = useState(Boolean(boot.issue));
   const current = useRef(library);
+  const [previous, setPrevious] = useState<Library | null>(null);
+  const editingField = useRef(false);
+  function endFieldEdit() {
+    editingField.current = false;
+  }
   const expected = useRef(boot.raw);
   const blocked = useRef(Boolean(boot.issue));
   const dirty = useRef(false);
@@ -108,13 +113,27 @@ export function usePlanLibrary() {
     };
   }, []);
   function change(transform: (lib: Library) => Library) {
+    setPrevious(null);
     save(transform(current.current));
   }
+  function undo() {
+    if (!previous) return;
+    endFieldEdit();
+    setPrevious(null);
+    save(previous);
+  }
   function edit(transform: (p: Plan) => Plan) {
-    change((lib) => ({
+    // 同じ入力欄での連続入力と、フォーカスを外したときの整形を1回にまとめる。
+    const lib = current.current;
+    if (!editingField.current) setPrevious(lib);
+    const field = document.activeElement;
+    editingField.current =
+      field instanceof HTMLInputElement &&
+      (field.type === "text" || field.type === "range");
+    save({
       ...lib,
       plans: lib.plans.map((p) => (p.id === lib.activeId ? transform(p) : p)),
-    }));
+    });
   }
   function reload() {
     if (
@@ -132,6 +151,7 @@ export function usePlanLibrary() {
     current.current = fresh.value;
     expected.current = fresh.raw;
     blocked.current = dirty.current = false;
+    setPrevious(null);
     setLibrary(fresh.value);
     setConflict(false);
     setFailure(false);
@@ -164,6 +184,7 @@ export function usePlanLibrary() {
         expected.current = writeLibrary(window.localStorage, raw, merged);
         current.current = merged;
         blocked.current = dirty.current = false;
+        setPrevious(null);
         setLibrary(merged);
         setStatus("別名で保存済み");
         setFailure(false);
@@ -198,6 +219,9 @@ export function usePlanLibrary() {
     originalRaw: boot.issue ? boot.raw : null,
     change,
     edit,
+    undo,
+    canUndo: previous !== null,
+    endFieldEdit,
     reload,
     preserveCopy,
     retry,

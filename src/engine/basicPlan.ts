@@ -162,6 +162,12 @@ export class InvestmentBalance {
   }
 
   invest(deposit: Decimal, timing: ContributionTiming) {
+    // 現金や年利0%の区間では月初・月末とも加算だけ。利率が変わるときは
+    // schedule が直前の残高を新しい区間の期首残高にする。
+    if (this.rate.isZero()) {
+      this.balance = this.balance.plus(deposit);
+      return;
+    }
     if (this.deposits.length === 12) {
       this.deposits.shift();
       this.opening = this.ends.shift()!;

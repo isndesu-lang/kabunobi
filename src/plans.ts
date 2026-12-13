@@ -13,6 +13,8 @@ export interface Plan {
   assets: Asset[];
   withdrawals: Withdrawal[];
   nisaOpening: NisaOpening;
+  // 旧版の保存データでは未指定。従来どおり超過時に確認する。
+  autoLimitNisa?: boolean;
   goal: Goal;
 }
 export interface Library {
@@ -49,6 +51,7 @@ export function newPlan(name = "運用計画"): Plan {
     assets: [newAsset(1)],
     withdrawals: [],
     nisaOpening: {},
+    autoLimitNisa: true,
     goal: { yen: "", basis: "afterTax" },
   };
 }
@@ -170,7 +173,8 @@ function validPlan(p: unknown): p is Plan {
     Array.isArray(p.withdrawals) &&
     uniqueIds(p.withdrawals) &&
     p.withdrawals.every(validRule) &&
-    validOpening(p.nisaOpening)
+    validOpening(p.nisaOpening) &&
+    (p.autoLimitNisa === undefined || typeof p.autoLimitNisa === "boolean")
   );
 }
 export function decodeLibrary(raw: string): Library {

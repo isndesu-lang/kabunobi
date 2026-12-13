@@ -101,12 +101,21 @@ export interface CashPurchase {
   amount: Decimal;
   shortage: Decimal;
 }
+export interface NisaAdjustment {
+  yearMonth: string;
+  asset: string;
+  kind: "lumpSum" | "contribution";
+  amount: Decimal;
+  skipped: Decimal;
+  reason: string;
+}
 export type PortfolioResult =
   | {
       ok: false;
       shared: SharedErrors;
       errors: Map<string, AssetErrors>;
       message: string;
+      nisaOverflow?: boolean;
       withdrawal?: { id: string; reason: string; amount: boolean };
     }
   | ({
@@ -120,6 +129,7 @@ export type PortfolioResult =
       records: WithdrawalRecord[];
       cashPurchases: CashPurchase[];
       nisa: NisaMonth[];
+      nisaAdjustments: NisaAdjustment[];
     } & TotalRow);
 
 function nisaHoldings(positions: readonly Position[]) {
@@ -186,21 +196,52 @@ function fundPurchases(
   byId: Map<string, Position>,
   yearMonth: string,
   log: CashPurchase[],
+  ledger: NisaLedger,
+  autoLimit: boolean,
+  adjustments: NisaAdjustment[],
 ) {
   const debits = new Map<string, Decimal>();
+  // 同月は一括を先に、同種は画面の資産順。購入できない分は次の資産が使える。
   for (const kind of ["lumpSum", "contribution"] as const) {
     for (const p of positions) {
-      if (!p.asset.fundingCashId || p.cash || p.flows[kind].isZero()) continue;
-      const source = byId.get(p.asset.fundingCashId)!;
-      const used = debits.get(source.id) ?? zero;
-      const available = source.holding.balance
-        .plus(source.flows.lumpSum)
-        .plus(source.flows.contribution)
-        .minus(source.floor)
-        .minus(used);
       const requested = p.flows[kind];
-      const amount = Amount.min(requested, Amount.max(available, zero));
+      if (p.cash || requested.isZero()) continue;
+      const source = p.asset.fundingCashId
+        ? byId.get(p.asset.fundingCashId)
+        : undefined;
+      if (!source && !p.bucket) continue;
+      const used = source ? (debits.get(source.id) ?? zero) : zero;
+      let funded = requested;
+      if (source) {
+        const available = source.holding.balance
+          .plus(source.flows.lumpSum)
+          .plus(source.flows.contribution)
+          .minus(source.floor)
+          .minus(used);
+        funded = Amount.min(requested, Amount.max(available, zero));
+      }
+      let amount = funded;
+      if (p.bucket && funded.gt(0)) {
+        const purchase = ledger.purchase(p.bucket, funded, autoLimit);
+        if (!purchase.ok)
+          return {
+            ok: false as const,
+            message:
+              yearMonth + "（" + p.asset.name + "）：" + purchase.message,
+          };
+        amount = purchase.amount;
+        if (purchase.skipped.gt(0))
+          adjustments.push({
+            yearMonth,
+            asset: p.id,
+            kind,
+            amount,
+            skipped: purchase.skipped,
+            reason: purchase.reason,
+          });
+      }
       p.flows[kind] = amount;
+      if (!source) continue;
       debits.set(source.id, used.plus(amount));
       log.push({
         yearMonth,
@@ -208,11 +249,11 @@ function fundPurchases(
         asset: p.id,
         kind,
         amount,
-        shortage: requested.minus(amount),
+        shortage: requested.minus(funded),
       });
     }
   }
-  return debits;
+  return { ok: true as const, debits };
 }
 
 export function calculatePortfolio(
@@ -221,6 +262,7 @@ export function calculatePortfolio(
   options: {
     withdrawals?: readonly Withdrawal[];
     nisaOpening?: NisaOpening;
+    autoLimitNisa?: boolean;
   } = {},
 ): PortfolioResult {
   const errors = new Map<string, AssetErrors>();
@@ -351,6 +393,7 @@ export function calculatePortfolio(
   if (openingIssue) return invalid(openingIssue);
   const rows: TotalRow[] = [];
   const nisa: NisaMonth[] = [];
+  const nisaAdjustments: NisaAdjustment[] = [];
   const records: WithdrawalRecord[] = [];
   const cashPurchases: CashPurchase[] = [];
   const openingRate = saleTaxRate(Math.floor(start / 12));
@@ -375,21 +418,25 @@ export function calculatePortfolio(
     for (const p of positions) p.flows = p.holding.schedule(current);
     for (const p of cashReserves)
       p.floor = p.holding.minimumAt(current) ?? p.floor;
-    const debits = fundPurchases(positions, byId, yearMonth, cashPurchases);
+    const funded = fundPurchases(
+      positions,
+      byId,
+      yearMonth,
+      cashPurchases,
+      ledger,
+      options.autoLimitNisa ?? false,
+      nisaAdjustments,
+    );
+    if (!funded.ok) return { ...invalid(funded.message), nisaOverflow: true };
     for (const p of ordered) {
       const deposit = p.flows.lumpSum.plus(p.flows.contribution);
       p.holding.invest(deposit, period.timing);
       if (deposit.gt(0)) {
-        if (p.bucket) {
-          const issue = ledger.purchase(p.bucket, deposit);
-          if (issue)
-            return invalid(yearMonth + "（" + p.asset.name + "）：" + issue);
-        }
         p.basis = p.basis.plus(deposit);
         if (p.cash || !p.asset.fundingCashId)
           p.principal = p.principal.plus(deposit);
       }
-      const debit = debits.get(p.id);
+      const debit = funded.debits.get(p.id);
       if (debit?.gt(0)) {
         p.holding.settle(p.holding.balance.minus(debit));
         p.basis = p.holding.balance;
@@ -440,6 +487,7 @@ export function calculatePortfolio(
     rows,
     records,
     nisa,
+    nisaAdjustments,
     cashPurchases,
     openingAfterTax,
     openingBalance: ordered.reduce(

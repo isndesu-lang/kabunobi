@@ -1,4 +1,4 @@
-import { CalendarDays, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { AmountField } from "./InputFields";
 import YearMonthField from "./YearMonthField";
 import type { EventError, EventKind, PlanEvent } from "./engine/planEvents";
@@ -55,8 +55,7 @@ export default function EventEditor({
   return (
     <details className="asset-events">
       <summary>
-        <CalendarDays />
-        条件変更・一括投資
+        条件変更・積立停止/再開・一括投資
         {events.length > 0 && <span className="count">{events.length}件</span>}
         {firstError && (
           <span className="collapsed-error error">
