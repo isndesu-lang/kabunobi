@@ -2,17 +2,53 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="application-name" content="asset-plan-simulator" />
+    <meta name="application-name" content="株のび" />
+    <meta
+      name="google-site-verification"
+      content="XbQ36OR5cVQyuGqaKwkdQVEChURRymuvV6kQr_tir9Q"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="/src/mark.svg" />
+    <link rel="canonical" href="https://isndesu-lang.github.io/kabunobi/" />
+    <link rel="stylesheet" href="/src/style.css" />
     <meta
       name="description"
-      content="株のびは、株式・投資信託の積立から取り崩しまでを月単位で試算できるシミュレーターです。複数の資産やNISA、売却時の税額と手取りを確認できます。"
+      content="株のびは、株式・投資信託の積立から取り崩しまでを月ごとに試算できる無料シミュレーターです。NISAと課税口座を分けて、途中で積立額や年利を変えたときの資産推移、売却時の税額と手取りを確認できます。"
     />
-    <title>株のび | 株式・投資信託シミュレーター</title>
+    <title>株のび | 株式・投資信託の積立・取り崩しシミュレーター</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="株のび" />
+    <meta
+      property="og:url"
+      content="https://isndesu-lang.github.io/kabunobi/"
+    />
+    <meta
+      property="og:title"
+      content="株のび | 株式・投資信託の積立・取り崩しシミュレーター"
+    />
+    <meta
+      property="og:description"
+      content="積立を途中で休んだら？ 毎月の生活費を取り崩したら？ NISAと課税口座を分けて、資産推移と税引後の手取りを試算できます。"
+    />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <header class="site-header">
+        <div class="page-width header-inner">
+          <h1 class="brand">
+            <img src="/src/mark.svg" alt="" width="40" height="40" />株のび
+          </h1>
+          <p class="site-description">株式・投資信託シミュレーター</p>
+          <div class="header-actions"><a href="./guide.html">使い方</a></div>
+        </div>
+      </header>
+      <main class="page-width">
+        <p>
+          株式・投資信託の積立と取り崩しを月ごとに試算できます。NISAと課税口座の資産推移や、売却時の税額と手取りを確認できます。
+        </p>
+        <noscript>試算にはJavaScriptを有効にしてください。</noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

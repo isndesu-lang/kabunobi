@@ -167,11 +167,11 @@ export default function PlanManager({
     <>
       <header className="site-header">
         <div className="page-width header-inner">
-          <div className="brand">
+          <h1 className="brand">
             <img src={mark} alt="" width={40} height={40} />
             株のび
-          </div>
-          <h1>株式・投資信託シミュレーター</h1>
+          </h1>
+          <p className="site-description">株式・投資信託シミュレーター</p>
           <div className="header-actions">
             {!store.failure && (
               <span className="save-state" role="status">

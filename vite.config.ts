@@ -7,6 +7,7 @@ export default defineConfig({
   // 画面の更新後も、変更のないグラフ用ライブラリをブラウザで再利用できるようにする。
   build: {
     rolldownOptions: {
+      input: ["index.html", "guide.html"],
       output: {
         codeSplitting: {
           groups: [

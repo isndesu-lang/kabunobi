@@ -545,6 +545,10 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
           )}
         </div>
         <p className="note">
+          <a href="./guide.html" target="_blank" rel="noopener">
+            株のびの使い方と試算例
+          </a>
+          <br />
           想定利回りに基づく試算です。将来の運用成果を保証するものではありません。
         </p>
       </main>

@@ -54,7 +54,7 @@ test("公開先が /kabunobi/ でも、その配下のファイルだけで試�
     return route.continue({ url: url.replace(prefix, baseURL + "/") });
   });
   await page.goto("/kabunobi/");
-  await expect(page.getByRole("banner")).toContainText("株のび");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("株のび");
   await expect(page.locator(".brand img")).toHaveJSProperty("complete", true);
   expect(
     await page
@@ -68,6 +68,84 @@ test("公開先が /kabunobi/ でも、その配下のファイルだけで試�
     "3px",
   );
   expect(unexpected).toEqual([]);
+});
+
+test("JavaScriptなしでも株のびと試算例を読み取れ、サイトマップと正規URLが一致する", async ({
+  browser,
+  baseURL,
+  request,
+}) => {
+  const site = "https://isndesu-lang.github.io/kabunobi/";
+  const page = await browser.newPage({
+    baseURL,
+    javaScriptEnabled: false,
+    viewport: { width: 320, height: 720 },
+  });
+  try {
+    const map = await request.get("/sitemap.xml");
+    expect(map.ok()).toBe(true);
+    const xml = await map.text();
+    for (const path of ["", "guide.html"]) {
+      await page.goto("/" + path);
+      await expect(page.locator("link[rel=canonical]")).toHaveAttribute(
+        "href",
+        site + path,
+      );
+      expect(xml).toContain("<loc>" + site + path + "</loc>");
+      await expect(page.getByRole("heading", { level: 1 })).toContainText(
+        "株のび",
+      );
+      await expect(page.locator("main")).toContainText("取り崩し");
+      expect(
+        await page.locator("html").evaluate((el) => el.scrollWidth),
+      ).toBeLessThanOrEqual(320);
+    }
+    await page.getByRole("link", { name: "試算画面へ" }).click();
+    await expect(page).toHaveURL("/");
+    await expect(
+      page.locator("meta[name=google-site-verification]"),
+    ).toHaveAttribute("content", /\S+/);
+    await page.getByRole("link", { name: "使い方" }).click();
+    await expect(page).toHaveURL("/guide.html");
+  } finally {
+    await page.close();
+  }
+});
+
+test("試算例のとおり3か月休んで積立を再開すると年末に27万円になる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await month(page, "運用開始", "2027", "1");
+  await page.getByLabel("毎月の積立額（円）").fill("30000");
+  await expect(page.locator(".total-value")).toHaveText("360,000円");
+  await page.getByText("条件変更・一括投資", { exact: true }).click();
+  for (const [kind, m] of [
+    ["pause", "4"],
+    ["resume", "7"],
+  ] as const) {
+    await click(page, "予定を追加");
+    await page.getByLabel("内容", { exact: true }).last().selectOption(kind);
+    await page.getByLabel("適用月", { exact: true }).last().selectOption(m);
+  }
+  await page.getByLabel("再開する積立額（円）").fill("30000");
+  await expect(page.locator(".total-value")).toHaveText("270,000円");
+});
+
+test("試算例のNISAと課税口座で実際の納税と全売却後の手取りを区別する", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await month(page, "運用開始", "2027", "1");
+  await click(page, "資産を追加");
+  await page.getByLabel("口座区分").first().selectOption("NISA成長投資枠");
+  for (const i of [0, 1]) {
+    await page.getByLabel("初期資産額（円）").nth(i).fill("1000000");
+    await page.getByLabel("想定年利（%）").nth(i).fill("10");
+  }
+  await expect(page.locator(".total-value")).toHaveText("2,200,000円");
+  await expect(page.locator(".after-tax strong")).toHaveText("2,179,685円");
+  await expect(page.locator(".breakdown dd").last()).toHaveText("0円");
 });
 
 test("保存容量不足でも入力を保ち、再試行で最後の編集を保存できる", async ({
@@ -472,7 +550,9 @@ test("確定した項目は選ばせず、現金を追加したときだけ売�
 });
 test("残高のCSVと印刷用レポートは同じ計算結果を使う", async ({ page }) => {
   await sample(page);
-  await expect(page).toHaveTitle("株のび | 株式・投資信託シミュレーター");
+  await expect(page).toHaveTitle(
+    "株のび | 株式・投資信託の積立・取り崩しシミュレーター",
+  );
   await expect(page.locator(".key-figures dd")).toHaveText([
     "1,000,000円",
     "+500,000円",

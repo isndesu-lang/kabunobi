@@ -331,7 +331,7 @@ select[aria-invalid="true"] {
   color: var(--muted);
   font-weight: 400;
 }
-.header-inner h1 {
+.site-description {
   padding-left: 18px;
   border-left: 1px solid #cbd7dd;
   color: var(--navy);
@@ -451,6 +451,34 @@ select[aria-invalid="true"] {
   border-top: 1px solid var(--line);
   margin: 32px auto 0;
   padding: 19px 0 35px;
+}
+a.brand {
+  text-decoration: none;
+}
+.guide {
+  max-width: 720px;
+  padding-top: 12px;
+  line-height: 1.9;
+  line-break: strict;
+}
+.guide p,
+.guide li + li {
+  margin-top: 0.65em;
+}
+.guide section {
+  margin: 2em 0;
+}
+.guide h2 {
+  border-left: 3px solid var(--accent);
+  padding-left: 12px;
+  color: var(--navy);
+}
+.guide ol {
+  padding-left: 1.6em;
+}
+.guide strong,
+.guide li::marker {
+  color: var(--brand);
 }
 /* Compact labeled rows for the editor */
 .date-field legend,
@@ -1567,7 +1595,7 @@ details p {
   .header-inner {
     gap: 10px;
   }
-  .header-inner h1 {
+  .site-description {
     padding-left: 10px;
     font-size: 16px;
   }
@@ -1605,7 +1633,7 @@ details p {
     padding-block: 9px;
     gap: 6px;
   }
-  .header-inner h1 {
+  .site-description {
     order: 1;
     flex-basis: 100%;
     padding-left: 0;

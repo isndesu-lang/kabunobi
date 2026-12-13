@@ -2,7 +2,7 @@
 
 「途中で積立を休んだら、目標に届くのはいつか」「生活費を毎月受け取るには、いくら売却すればよいか」。株のびは、こうした投資計画を月単位で試算するWebアプリです。
 
-[株のびを開く](https://isndesu-lang.github.io/kabunobi/)
+[株のびを開く](https://isndesu-lang.github.io/kabunobi/) · [積立・NISA・取り崩しの試算例](https://isndesu-lang.github.io/kabunobi/guide.html)
 
 ## できること
 
