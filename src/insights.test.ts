@@ -43,6 +43,37 @@ test("成長枠を優先する積立は両枠と課税に分けて年明けに�
   ).toBe(100000);
   expect(r.principal.toNumber()).toBe(4550000);
 });
+test("同じNISA枠を共有しても、超過分は資産ごとの購入先にだけ回す", () => {
+  const { p, a } = setup();
+  const b = newAsset(2);
+  p.assets.push(b);
+  a.account = b.account = "NISAつみたて投資枠";
+  a.monthlyYen = b.monthlyYen = "100000";
+  a.overflow = "growth";
+  b.overflow = "taxable";
+  const saved = decodeLibrary(JSON.stringify(newLibrary(p))).plans[0]!;
+  const r = run(saved);
+  expect(r.assets.map((x) => [x.account, x.balance.toNumber()])).toEqual([
+    ["NISAつみたて投資枠", 600000],
+    ["NISAつみたて投資枠", 600000],
+    ["NISA成長投資枠", 600000],
+    ["課税口座", 600000],
+  ]);
+  expect(r.nisa[11]?.growthAnnual.toNumber()).toBe(1800000);
+  b.overflow = "strict";
+  expect(calculatePortfolio(p.period, p.assets, p)).toMatchObject({
+    ok: false,
+    nisaAssetId: b.id,
+  });
+  delete b.overflow;
+  expect(run(p).balance.toNumber()).toBe(1800000);
+  const bad = JSON.stringify(newLibrary(p)).replace(
+    '"overflow":"growth"',
+    '"overflow":"other"',
+  );
+  expect(() => decodeLibrary(bad)).toThrow();
+});
+
 test("成長枠の一括投資はつみたて枠に回さない", () => {
   const { p, a } = setup();
   a.account = "NISA成長投資枠";

@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
-import { AmountField, RangeField } from "./InputFields";
-import { readRate } from "./engine/planInputs";
+import { AmountField } from "./InputFields";
 import { readBaseYen } from "./engine/planInputs";
 import { zero } from "./engine/monthly";
 import { yen } from "./settlementDisplay";
@@ -12,6 +11,7 @@ import { accounts, type Asset, type AssetErrors } from "./engine/portfolio";
 
 interface Props {
   onCopy: () => void;
+  onSplit: (id: string) => void;
   onMove: (delta: number) => void;
   count: number;
   position: number;
@@ -51,6 +51,7 @@ export function ContributionTotal({ assets }: { assets: readonly Asset[] }) {
 
 export default function AssetEditor({
   onCopy,
+  onSplit,
   onMove,
   count,
   position,
@@ -96,7 +97,6 @@ export default function AssetEditor({
   );
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
-  const rate = readRate(asset.annualPercent);
   const nameField = (
     <>
       <div className="asset-title">
@@ -146,24 +146,19 @@ export default function AssetEditor({
         <>
           <AmountField
             label="想定年利"
-            labelNote="信託報酬・手数料控除後"
+            inputId={asset.id + "-rate"}
+            labelNote={
+              <>
+                <span>信託報酬・</span>
+                <span>手数料控除後</span>
+              </>
+            }
             annualRate
             value={asset.annualPercent}
             unit="%"
             error={errors?.annualPercent}
             onChange={(annualPercent) => onEdit({ annualPercent })}
           />
-          {rate && (
-            <RangeField
-              label="年利を調整"
-              unit="%"
-              value={rate.toNumber()}
-              min={-10}
-              max={20}
-              step={0.1}
-              onChange={(v) => onEdit({ annualPercent: v.toFixed(1) })}
-            />
-          )}
         </>
       )}
 
@@ -310,13 +305,14 @@ export default function AssetEditor({
           open={advancedOpen || !!errors?.name}
           onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
         >
-          <summary>資産名・購入時期・複製</summary>
+          <summary>詳細設定（資産名・購入時期など）</summary>
           {nameField}
           {timingFields}
           {tools}
         </details>
       )}
       <EventEditor
+        onSplit={onSplit}
         cash={cash}
         regular={asset.account === "NISAつみたて投資枠"}
         events={asset.events}
@@ -326,7 +322,12 @@ export default function AssetEditor({
         onChange={(events) => onEdit({ events })}
       />
       {errors?.balance && <p className="error">{errors.balance}</p>}
-      {onRemove && tools}
+      {onRemove && (
+        <details className="asset-events">
+          <summary>並べ替え・複製</summary>
+          {tools}
+        </details>
+      )}
     </fieldset>
   );
 }

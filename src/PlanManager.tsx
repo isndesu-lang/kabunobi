@@ -7,6 +7,8 @@ import {
   X,
 } from "lucide-react";
 import {
+  appendPlans,
+  copyPlan,
   decodeLibrary,
   importSizeLimit,
   newLibrary,
@@ -67,10 +69,24 @@ function Backup({ store, close }: { store: Store; close: () => void }) {
     store.change((lib) => replaceWorkingPlan(lib, plan));
     close();
   }
+  function restoreAll(data: Library) {
+    if (
+      !window.confirm(
+        data.plans.length +
+          "件すべてを追加します。今あるプランは残ります。同名のプランも別々に追加しますか？",
+      )
+    )
+      return;
+    const copies = data.plans.map((p) => copyPlan(p, p.name));
+    const activeId =
+      copies[data.plans.findIndex((p) => p.id === data.activeId)]!.id;
+    store.change((lib) => ({ ...appendPlans(lib, copies), activeId }));
+    close();
+  }
   return (
     <details className="settings-backup">
       <summary>入力データのバックアップ・復元</summary>
-      <p>別の端末で編集を続ける場合は、入力条件をJSONで保存してください。</p>
+      <p>編集中のプランだけ、または全プランをファイルに保存できます。</p>
       <button
         className="secondary"
         onClick={() =>
@@ -82,6 +98,17 @@ function Backup({ store, close }: { store: Store; close: () => void }) {
       >
         入力条件を保存（JSON）
       </button>
+      {store.library.plans.length > 1 && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() =>
+            download(JSON.stringify(store.library), "kabunobi-plans.json")
+          }
+        >
+          全プランを保存（JSON）
+        </button>
+      )}
       <label className="stack">
         バックアップから復元（JSON）
         <input
@@ -98,6 +125,21 @@ function Backup({ store, close }: { store: Store; close: () => void }) {
         <p className="error" role="alert">
           {issue}
         </p>
+      )}
+      {file && file.plans.length > 1 && (
+        <div>
+          <button
+            type="button"
+            className="secondary"
+            disabled={store.failure}
+            onClick={() => restoreAll(file)}
+          >
+            全プランを追加復元（{file.plans.length}件）
+          </button>
+          <p className="hint">
+            一括復元は今のプランを残します。下の「復元する」は編集中の1件を置き換えます。
+          </p>
+        </div>
       )}
       {file && (
         <ul className="restore-list">
@@ -352,11 +394,11 @@ export default function PlanManager({
                 毎月の積立額・想定年利・運用期間を入力します。グラフの実線は資産額、破線は投資元本です。
               </p>
               <p>
-                想定年利は信託報酬・手数料を引いた後の年利です。バーで0.1%刻み、直接入力で小数第6位まで指定できます。
+                想定年利は信託報酬・手数料を引いた後の年利を小数第6位まで入力できます。
               </p>
               <h3>NISAの両枠を使う</h3>
               <p>
-                「口座区分」で毎月先に使う枠を選び、「NISA枠を超えた分」で次の枠とその後の購入先を選びます。両枠で積み立てられる商品を想定します。
+                資産ごとに「口座区分」で毎月先に使う枠を選び、「NISA枠を超えた分」で次の枠とその後の購入先を選びます。両枠で積み立てられる商品を想定します。
               </p>
               <p>
                 ボーナスだけ成長枠で買う場合は、つみたて枠の資産で「ボーナス月に成長枠で一括投資」を押し、月と金額を指定します。一括投資はつみたて枠には回しません。
@@ -367,11 +409,15 @@ export default function PlanManager({
               </p>
               <h3>途中で条件を変える</h3>
               <p>
-                「条件変更・積立停止/再開・一括投資」で予定を追加します。「積立を休む」は開始月と終了月を選ぶと、翌月に元の額で再開します。
+                「条件変更・積立停止/再開・一括投資」で予定を追加します。一括分の年利を変えたいときは、金額を入れ「一括分を別の資産に分ける」を押します。「積立を休む」は開始月と終了月を選ぶと、翌月に元の額で再開します。
               </p>
               <h3>取り崩す</h3>
               <p>
                 方法を選び、金額または年率と時期を指定します。手取りは通常、生活費として資産から差し引きます。別に現金資産があれば、そこに移すこともできます。
+              </p>
+              <h3>目標から逆算する</h3>
+              <p>
+                「資産推移」の「目標資産額・積立額の逆算」を開き、目標額と年月を指定します。「必要額を計算」で目安を確認してから積立額に反映できます。
               </p>
               <h3>試算結果の見方</h3>
               <p>
@@ -385,7 +431,7 @@ export default function PlanManager({
               </p>
               <h3>入力を残す</h3>
               <p>
-                条件を比べるときは「保存・印刷」→「プランを保存・比較」→「コピーを作る」で複製し、積立額などを変更します。「入力をすべて消す」は「保存・印刷」の下部にあります。
+                条件を比べるときは「保存・印刷」→「プランを保存・比較」→「コピーを作る」で複製し、積立額などを変更します。プランが複数あるときは設定欄の「プラン」で切り替えられます。「入力データのバックアップ・復元」で全プランの保存と追加復元ができます。「入力をすべて消す」は「保存・印刷」の下部にあります。
               </p>
               <p>
                 編集中のプランに自動保存します。同じ画面で30操作まで戻せます。プランの切り替えや再読み込みで履歴は消えます。サイトデータを消す前に「保存・印刷」からバックアップを取ってください。

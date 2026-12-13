@@ -362,6 +362,16 @@ export default function WithdrawalEditor({
                   placeholder={rate ? "例 4" : "例 50,000"}
                   onChange={(value) => edit(r.id, { value })}
                 />
+                {!r.value.trim() && !rate && (
+                  <p className="hint">
+                    {!canTax
+                      ? "取り崩し額"
+                      : r.unit === "net"
+                        ? "手取り額"
+                        : "売却額"}
+                    を入力してください。
+                  </p>
+                )}
                 {rate && (
                   <p className="hint">
                     取り崩す直前の残高に年率を掛け、12で割った金額を毎月計算します。

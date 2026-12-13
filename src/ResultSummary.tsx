@@ -226,7 +226,13 @@ export function KeyFigures({
   );
 }
 
-export function Breakdown({ result }: { result: Projection }) {
+export function Breakdown({
+  result,
+  showHeading = true,
+}: {
+  result: Projection;
+  showHeading?: boolean;
+}) {
   const remainingTax = result.balance.minus(result.afterTax);
   const heldBasis = result.assets.reduce(
     (sum, a) => (a.account === "現金" ? sum : sum.plus(a.basis)),
@@ -234,7 +240,7 @@ export function Breakdown({ result }: { result: Projection }) {
   );
   return (
     <>
-      <h2>試算の内訳</h2>
+      {showHeading && <h2>試算の内訳</h2>}
       <dl className="totals breakdown">
         <div>
           <dt>開始時の資産額</dt>

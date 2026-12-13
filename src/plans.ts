@@ -114,6 +114,16 @@ function validAsset(a: unknown) {
     object(a) &&
     strings(a, ["id", "name", "initialYen", "monthlyYen", "annualPercent"]) &&
     choice(a.account, accounts) &&
+    (a.overflow === undefined ||
+      choice(a.overflow, [
+        "strict",
+        "skip",
+        "taxable",
+        "growth",
+        "growth-taxable",
+        "regular",
+        "regular-taxable",
+      ])) &&
     optionalStrings(a, ["initialCostYen", "minimumYen", "fundingCashId"]) &&
     (a.refillFrom === undefined ||
       (Array.isArray(a.refillFrom) &&

@@ -5,18 +5,24 @@ import AssetEditor, { ContributionTotal } from "./AssetEditor";
 import NisaOpeningEditor from "./NisaOpeningEditor";
 import WithdrawalEditor from "./WithdrawalEditor";
 import SettlementDetails, { PolicyDetails } from "./SettlementDetails";
-import ProjectionChart, { Allocation, GoalCard } from "./ProjectionChart";
+import ProjectionChart, {
+  Allocation,
+  GoalCard,
+  TrendChart,
+} from "./ProjectionChart";
 import { nisaBucket } from "./engine/nisa";
 import { newAsset, newPlan } from "./plans";
 import { usePlanLibrary } from "./usePlanLibrary";
 import PlanManager from "./PlanManager";
 import PrintReport from "./PrintReport";
 import { Summary, Breakdown, KeyFigures } from "./ResultSummary";
-import { buildTrend } from "./trend";
+import { buildTrend, type Trend } from "./trend";
 import { formatRate, yen } from "./settlementDisplay";
 import {
   calculatePortfolio,
   overflowMode,
+  assetOverflow,
+  type OverflowMode,
   withOverflowAccounts,
   type Asset,
   type Period,
@@ -30,7 +36,7 @@ import {
 
 import { ArrowDown, ArrowUp, Plus, Undo2, Redo2 } from "lucide-react";
 import YearMonthField, { japaneseMonth } from "./YearMonthField";
-import { RangeField } from "./InputFields";
+
 import type { Projection } from "./engine/results";
 import { timeline } from "./insights";
 import {
@@ -175,7 +181,7 @@ function MonthlyTable({
 function BalanceDetails({ result }: { result: Projection }) {
   return (
     <section className="panel reporting">
-      <Breakdown result={result} />
+      <Breakdown result={result} showHeading={false} />
       <details>
         <summary>資産別の内訳</summary>
         <div
@@ -233,17 +239,6 @@ function BalanceDetails({ result }: { result: Projection }) {
   );
 }
 
-// スマホで編集中にグラフが消えても、入力欄の位置を保つ。無効な条件で古い金額は表示しない。
-function rememberOverview(node: HTMLDivElement | null) {
-  if (!node) return;
-  const workspace = node.closest<HTMLElement>(".workspace");
-  const observer = new ResizeObserver(() => {
-    workspace?.style.setProperty("--overview-height", node.offsetHeight + "px");
-  });
-  observer.observe(node);
-  return () => observer.disconnect();
-}
-
 function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
   const {
     period: input,
@@ -256,7 +251,6 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     growthOverflow,
     regularOverflow,
   } = store.plan;
-  const hasGrowth = assets.some((a) => nisaBucket(a.account) === "growth");
   const { displayOrder } = store.plan;
   const display = useMemo(() => {
     if (!displayOrder?.length) return assets;
@@ -267,7 +261,6 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     );
   }, [assets, displayOrder]);
   const mode = overflowMode(store.plan);
-  const hasRegular = assets.some((a) => nisaBucket(a.account) === "regular");
   function setAssets(f: (previous: Asset[]) => Asset[]) {
     store.edit((p) => ({ ...p, assets: f(p.assets) }));
   }
@@ -278,14 +271,10 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     setTransactionMonth(month);
     document.getElementById("transactions")?.focus();
   }
-  function setOverflow(value: string) {
-    store.edit((p) => ({
-      ...p,
-      autoLimitNisa: value !== "strict",
-      taxableOverflow: value === "taxable" || value.endsWith("-taxable"),
-      regularOverflow: value === "regular" || value === "regular-taxable",
-      growthOverflow: value === "growth" || value === "growth-taxable",
-    }));
+  function setOverflow(id: string, value: OverflowMode) {
+    setAssets((items) =>
+      items.map((a) => (a.id === id ? { ...a, overflow: value } : a)),
+    );
   }
   // 入力中に試算が一時的に非表示になっても、見ていた明細に戻す。
   const [monthly, setMonthly] = useState<MonthlyDisplay>({
@@ -387,6 +376,19 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     !assets[0]!.events.length &&
     !result.nisaAdjustments.length &&
     !result.cashPurchases.length;
+  const [previous, setPrevious] = useState<{
+    result: Projection;
+    trend: Trend;
+  } | null>(null);
+  if (result.ok && trend && previous?.trend !== trend && !firstStep)
+    setPrevious({ result, trend });
+  if (firstStep && previous) setPrevious(null);
+  const pendingWithdrawal =
+    !result.ok && result.withdrawal?.amount
+      ? withdrawals.find(
+          (r) => !r.value.trim() && r.id === result.withdrawal?.id,
+        )
+      : null;
   const canTryExample =
     firstStep &&
     assets[0]!.account === "課税口座" &&
@@ -432,12 +434,51 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
           name: source.name + " のコピー",
           events: source.events.map((e) => ({ ...e, id: crypto.randomUUID() })),
         }
-      : newAsset(assets.length + 1);
+      : { ...newAsset(assets.length + 1), overflow: "skip" as const };
     setEditingAsset(asset.id);
     setAssets((previous) => [...previous, asset]);
     requestAnimationFrame(() =>
       document.getElementById(asset.id + "-name")?.focus(),
     );
+  }
+  function splitPurchase(source: Asset, eventId: string) {
+    const event = source.events.find((e) => e.id === eventId);
+    if (!event || event.kind !== "lumpSum") return;
+    const policy = assetOverflow(source, mode);
+    const bonus = nisaBucket(source.account) === "regular";
+    const separate: Asset = {
+      ...newAsset(assets.length + 1),
+      name: source.name + "（" + event.month + " 一括分）",
+      account: bonus ? "NISA成長投資枠" : source.account,
+      annualPercent: source.annualPercent,
+      fundingCashId: source.fundingCashId,
+      overflow:
+        bonus && policy.startsWith("growth")
+          ? policy.endsWith("-taxable")
+            ? "taxable"
+            : "skip"
+          : policy,
+      events: [{ ...event, growthPurchase: undefined }],
+    };
+    // 既存の積立・取り崩しは元の資産に残し、一括注文だけを移す。
+    setAssets((prev) =>
+      prev.flatMap((a) =>
+        a.id === source.id
+          ? [
+              { ...a, events: a.events.filter((e) => e.id !== eventId) },
+              separate,
+            ]
+          : [a],
+      ),
+    );
+    setEditingAsset(separate.id);
+    requestAnimationFrame(() => {
+      const field = document.getElementById(
+        separate.id + "-rate",
+      ) as HTMLInputElement | null;
+      field?.focus();
+      field?.select();
+    });
   }
   function reset() {
     if (
@@ -466,7 +507,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
   );
   const backToResults = (
     <a className="mobile-link" href="#results">
-      <ArrowUp />
+      <ArrowDown />
       試算結果
     </a>
   );
@@ -517,15 +558,6 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
           )}
         </div>
       </fieldset>
-      <RangeField
-        label="運用年数を調整"
-        min={Number(input.months) ? 0 : 1}
-        max={Number(input.months) ? 99 : 100}
-        value={input.years.trim() ? Number(input.years.normalize("NFKC")) : NaN}
-        unit="年"
-        step={1}
-        onChange={(v) => update("years", String(v))}
-      />
       {durationError ? (
         <p id="duration-error" className="error duration-error" role="alert">
           {durationError}
@@ -575,55 +607,57 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       </p>
     </>
   );
-  const nisaOptions = hasNisa && (
-    <div className="nisa-options">
-      <label className="stack nisa-option">
-        {single ? "NISA枠を超えた分" : "NISA枠を超えた分（全資産共通）"}
-        <select
-          aria-label="NISA枠を超えた分"
-          value={
-            (mode.startsWith("growth") && !hasRegular) ||
-            (mode.startsWith("regular") && !hasGrowth)
-              ? taxableOverflow
-                ? "taxable"
-                : "skip"
-              : mode
-          }
-          onChange={(e) => setOverflow(e.target.value)}
-        >
-          <option value="skip">購入を見送る</option>
-          {hasRegular && (
-            <>
-              <option value="growth">成長投資枠 → 残りは見送り</option>
-              <option value="growth-taxable">
-                成長投資枠 → 残りは課税口座
-              </option>
-            </>
-          )}
-          {hasGrowth && (
-            <>
-              <option value="regular">つみたて投資枠 → 残りは見送り</option>
-              <option value="regular-taxable">
-                つみたて投資枠 → 残りは課税口座
-              </option>
-            </>
-          )}
-          <option value="taxable">直接、課税口座で購入</option>
-          <option value="strict">試算を止めて確認する</option>
-        </select>
-      </label>
-      {regularOverflow && autoLimitNisa && hasGrowth && (
-        <p className="hint">
-          両枠の対象商品を想定し、成長枠を超えた定期積立だけをつみたて枠で購入します。一括投資は対象外です。
-        </p>
-      )}
-      {growthOverflow && autoLimitNisa && hasRegular && (
-        <p className="hint">
-          両枠の対象商品を想定し、つみたて枠に入りきらない積立分を成長枠で買います。
-        </p>
-      )}
-    </div>
-  );
+  function nisaOptions(asset: Asset) {
+    const bucket = nisaBucket(asset.account);
+    if (!bucket) return null;
+    const hasRegular = bucket === "regular",
+      hasGrowth = bucket === "growth";
+    const policy = assetOverflow(asset, mode);
+    return (
+      <div className="nisa-options">
+        <label className="stack nisa-option">
+          NISA枠を超えた分
+          <select
+            aria-label="NISA枠を超えた分"
+            value={policy}
+            onChange={(e) =>
+              setOverflow(asset.id, e.target.value as OverflowMode)
+            }
+          >
+            <option value="skip">購入を見送る</option>
+            {hasRegular && (
+              <>
+                <option value="growth">成長投資枠 → 残りは見送り</option>
+                <option value="growth-taxable">
+                  成長投資枠 → 残りは課税口座
+                </option>
+              </>
+            )}
+            {hasGrowth && (
+              <>
+                <option value="regular">つみたて投資枠 → 残りは見送り</option>
+                <option value="regular-taxable">
+                  つみたて投資枠 → 残りは課税口座
+                </option>
+              </>
+            )}
+            <option value="taxable">直接、課税口座で購入</option>
+            <option value="strict">試算を止めて確認する</option>
+          </select>
+        </label>
+        {policy.startsWith("regular") && (
+          <p className="hint">
+            両枠の対象商品を想定し、成長枠を超えた定期積立だけをつみたて枠で購入します。一括投資は対象外です。
+          </p>
+        )}
+        {policy.startsWith("growth") && (
+          <p className="hint">
+            両枠の対象商品を想定し、つみたて枠に入りきらない積立分を成長枠で買います。
+          </p>
+        )}
+      </div>
+    );
+  }
   return (
     <>
       <PlanManager
@@ -635,7 +669,26 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
         <div className="workspace">
           <div className="controls" id="inputs">
             <div className="edit-actions">
-              {store.library.plans.length > 1 && <span>{store.plan.name}</span>}
+              {store.library.plans.length > 1 && (
+                <label className="switch-plan">
+                  プラン{" "}
+                  <select
+                    aria-label="編集中のプラン"
+                    value={store.plan.id}
+                    disabled={store.failure}
+                    onChange={(e) => {
+                      const activeId = e.target.value;
+                      store.change((lib) => ({ ...lib, activeId }));
+                    }}
+                  >
+                    {store.library.plans.map((p, i) => (
+                      <option value={p.id} key={p.id}>
+                        {i + 1}. {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 type="button"
                 disabled={!store.canUndo}
@@ -646,6 +699,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
               </button>
               <button
                 type="button"
+                title="戻した操作をもう一度適用します"
                 disabled={!store.canRedo}
                 onClick={store.redo}
               >
@@ -704,7 +758,8 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                     asset={asset}
                     periodFields={single ? periodFields : undefined}
                     timingFields={single ? timingFields : undefined}
-                    nisaOptions={single ? nisaOptions : undefined}
+                    nisaOptions={nisaOptions(asset)}
+                    onSplit={(id) => splitPurchase(asset, id)}
                     assets={availableAssets}
                     index={index}
                     position={index}
@@ -748,7 +803,6 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
 
               {hasNisa && (
                 <>
-                  {!single && nisaOptions}
                   <NisaOpeningEditor
                     january={input.startMonth.endsWith("-01")}
                     value={nisaOpening}
@@ -772,20 +826,21 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
             />
 
             <a href="#results" className="primary mobile-back">
-              <ArrowUp />
-              試算結果に戻る
+              <ArrowDown />
+              試算結果を見る
             </a>
           </div>
           {result.ok ? (
             trend && (
               <div className="results-stack">
-                <div className="overview" ref={rememberOverview}>
-                  <Summary
-                    result={result}
-                    id="results"
-                    onDetail={showTransactions}
-                  />
-                  <section className="panel trend" aria-label="資産推移">
+                <div className="overview" id="results">
+                  {!firstStep && (
+                    <Summary result={result} onDetail={showTransactions} />
+                  )}
+                  <section
+                    className="panel trend"
+                    aria-label={firstStep ? "試算結果" : "資産推移"}
+                  >
                     <ProjectionChart
                       result={result}
                       trend={trend}
@@ -799,85 +854,9 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                       onAsset={setDetailId}
                       onNet={setNet}
                     />
-                    <KeyFigures result={result} asset={trend.selected} />
-                    {canZoom && (
-                      <details className="chart-range">
-                        <summary>
-                          グラフの表示期間
-                          {from !== input.startMonth || until !== last
-                            ? "（" + from + " 〜 " + until + "）"
-                            : ""}
-                        </summary>
-                        <YearMonthField
-                          label="グラフ開始年月"
-                          min={input.startMonth}
-                          max={last}
-                          value={from}
-                          onChange={(v) =>
-                            setRange({
-                              from: v,
-                              until: v > until ? last : until,
-                            })
-                          }
-                        />
-                        <YearMonthField
-                          label="グラフ終了年月"
-                          min={from}
-                          max={last}
-                          value={until}
-                          onChange={(v) => setRange({ from, until: v })}
-                        />
-                        <button
-                          className="text-button"
-                          type="button"
-                          onClick={() => setRange({ from: "", until: "" })}
-                        >
-                          全期間に戻す
-                        </button>
-                      </details>
+                    {!firstStep && (
+                      <KeyFigures result={result} asset={trend.selected} />
                     )}
-                    <MonthlyTable
-                      display={monthly}
-                      onDisplay={(patch) =>
-                        setMonthly((previous) => ({ ...previous, ...patch }))
-                      }
-                      rows={
-                        result.assets.length === 1
-                          ? result.assets[0]!.rows
-                          : (trend.selected?.rows ?? result.rows)
-                      }
-                    />
-                    {(result.rows.length > 1 || result.nisa.length > 0) && (
-                      <Yearly result={result} asset={trend.selected} />
-                    )}
-                    <Calendar items={events} />
-                  </section>
-                  <a className="mobile-link edit-jump" href="#inputs">
-                    条件を編集
-                    <ArrowDown />
-                  </a>
-                </div>
-                <div className="report">
-                  {(result.records.length > 0 ||
-                    result.cashPurchases.length > 0 ||
-                    result.nisa.length > 0) && (
-                    <section
-                      id="transactions"
-                      tabIndex={-1}
-                      className="panel transactions"
-                      aria-label="取引明細"
-                    >
-                      <SettlementDetails
-                        result={result}
-                        selected={transactionMonth}
-                        onSelect={setTransactionMonth}
-                      />
-                    </section>
-                  )}
-                  <div
-                    className={result.assets.length > 1 ? "pair" : "goal-only"}
-                  >
-                    {result.assets.length > 1 && <Allocation result={result} />}
                     <GoalCard
                       result={result}
                       goal={goal}
@@ -901,18 +880,109 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                         }
                       />
                     </GoalCard>
-                  </div>
-                  <section className="panel extra-results">
-                    <AssetComparison result={result} />
-                    <Inflation
-                      plan={store.plan}
-                      result={result}
-                      onChange={(inflation) =>
-                        store.edit((p) => ({ ...p, inflation }))
-                      }
-                    />
+                    {!firstStep && (
+                      <>
+                        {canZoom && (
+                          <details className="chart-range">
+                            <summary>
+                              グラフの表示期間
+                              {from !== input.startMonth || until !== last
+                                ? "（" + from + " 〜 " + until + "）"
+                                : ""}
+                            </summary>
+                            <YearMonthField
+                              label="グラフ開始年月"
+                              min={input.startMonth}
+                              max={last}
+                              value={from}
+                              onChange={(v) =>
+                                setRange({
+                                  from: v,
+                                  until: v > until ? last : until,
+                                })
+                              }
+                            />
+                            <YearMonthField
+                              label="グラフ終了年月"
+                              min={from}
+                              max={last}
+                              value={until}
+                              onChange={(v) => setRange({ from, until: v })}
+                            />
+                            <button
+                              className="text-button"
+                              type="button"
+                              onClick={() => setRange({ from: "", until: "" })}
+                            >
+                              全期間に戻す
+                            </button>
+                          </details>
+                        )}
+                        <MonthlyTable
+                          display={monthly}
+                          onDisplay={(patch) =>
+                            setMonthly((previous) => ({
+                              ...previous,
+                              ...patch,
+                            }))
+                          }
+                          rows={
+                            result.assets.length === 1
+                              ? result.assets[0]!.rows
+                              : (trend.selected?.rows ?? result.rows)
+                          }
+                        />
+                        {(result.rows.length > 1 || result.nisa.length > 0) && (
+                          <Yearly result={result} asset={trend.selected} />
+                        )}
+                        <Calendar items={events} />
+                      </>
+                    )}
                   </section>
-                  <BalanceDetails result={result} />
+                  <a className="mobile-link edit-jump" href="#inputs">
+                    条件を編集
+                    <ArrowUp />
+                  </a>
+                </div>
+                <div className="report">
+                  {(result.records.length > 0 ||
+                    result.cashPurchases.length > 0 ||
+                    result.nisa.length > 0) && (
+                    <section
+                      id="transactions"
+                      tabIndex={-1}
+                      className="panel transactions"
+                      aria-label="取引明細"
+                    >
+                      <SettlementDetails
+                        result={result}
+                        selected={transactionMonth}
+                        onSelect={setTransactionMonth}
+                      />
+                    </section>
+                  )}
+                  {!firstStep && (
+                    <div className="more-details">
+                      {result.assets.length > 1 && (
+                        <details>
+                          <summary>資産構成比</summary>
+                          <Allocation result={result} />
+                        </details>
+                      )}
+                      <AssetComparison result={result} />
+                      <details>
+                        <summary>試算の内訳</summary>
+                        <BalanceDetails result={result} />
+                        <Inflation
+                          plan={store.plan}
+                          result={result}
+                          onChange={(inflation) =>
+                            store.edit((p) => ({ ...p, inflation }))
+                          }
+                        />
+                      </details>
+                    </div>
+                  )}
                   <section className="panel references">
                     <PolicyDetails />
                   </section>
@@ -933,7 +1003,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                     <button
                       className="secondary nisa-option"
                       type="button"
-                      onClick={() => setOverflow("skip")}
+                      onClick={() => setOverflow(result.nisaAssetId!, "skip")}
                     >
                       残り枠に合わせて購入額を調整する
                     </button>
@@ -941,8 +1011,31 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                 </>
               ) : (
                 <div className="result-pending" role="status">
-                  <span>入力を確認すると試算が更新されます</span>
+                  {pendingWithdrawal
+                    ? (pendingWithdrawal.kind === "rate"
+                        ? "年間取り崩し率"
+                        : pendingWithdrawal.unit === "net"
+                          ? "手取り額"
+                          : "売却額") + "を入力してください。"
+                    : "入力を確認すると試算が更新されます。"}
                 </div>
+              )}
+              {previous && (
+                <>
+                  <p className="stale-label">
+                    前回の試算です。現在の入力は反映されていません。
+                  </p>
+                  <div className="last-result" inert aria-hidden="true">
+                    <Summary result={previous.result} />
+                    <div className="trend">
+                      <TrendChart trend={previous.trend} />
+                      <KeyFigures
+                        result={previous.result}
+                        asset={previous.trend.selected}
+                      />
+                    </div>
+                  </div>
+                </>
               )}
             </section>
           )}

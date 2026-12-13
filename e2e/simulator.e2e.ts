@@ -7,7 +7,9 @@ const assetName = (page: Page) =>
   page.getByLabel("資産名", { exact: true }).first();
 async function rename(page: Page, name: string) {
   if (!(await assetName(page).isVisible()))
-    await page.getByText("資産名・購入時期・複製", { exact: true }).click();
+    await page
+      .getByText("詳細設定（資産名・購入時期など）", { exact: true })
+      .click();
   await assetName(page).fill(name);
 }
 async function month(page: Page, label: string, year: string, m: string) {
@@ -270,6 +272,7 @@ test("ブラウザに1件だけ自動保存し、目標・入力・結果を再�
   await expect(page.getByLabel("グラフ・明細の対象")).toHaveCount(0);
   await expect(page.getByLabel("目標の基準")).toHaveCount(0);
   await page.getByLabel("初期資産額（円）").fill("1000000");
+  await page.getByText("目標資産額・積立額の逆算").click();
   await page.getByLabel("目標資産額（円）").fill("1000000");
   await expect(page.getByText(/運用開始時に到達/)).toBeVisible();
   await page.getByLabel("毎月の積立額（円）").fill("20000");
@@ -371,6 +374,7 @@ test("スマートフォン幅でグラフ・構成比・数値表を使い、�
     .getByLabel("初期資産額（円）", { exact: true })
     .nth(1)
     .fill("500000");
+  await page.getByText("資産構成比", { exact: true }).click();
   await expect(
     page.getByText("終了時の資産構成比", { exact: true }),
   ).toBeVisible();
@@ -441,8 +445,9 @@ test("カレンダーを使わずに期間内の一括投資と取り崩しの�
   await expect(page.getByLabel("終了年", { exact: true })).toHaveCount(0);
   await page.getByLabel("終了月", { exact: true }).selectOption("5");
   await expect(page.locator(".key-figures")).toContainText("1,370,000円");
+  await page.getByText("試算の内訳", { exact: true }).click();
   await expect(
-    page.getByText("100,000円", { exact: true }).first(),
+    page.locator(".breakdown").getByText("100,000円", { exact: true }).first(),
   ).toBeVisible();
   await saved(page);
   await page.reload();
@@ -473,14 +478,15 @@ test("利回りを再入力してもグラフで選択した税引後表示を�
   await page.goto("/");
   await month(page, "運用開始", "2035", "6");
   await page.getByLabel("初期資産額（円）").fill("10000");
-  await page.getByLabel("運用年数を調整").press("ArrowRight");
+  await page.getByLabel("運用期間の年").fill("2");
   await expect(page.getByText(/運用終了 2037年5月/)).toBeVisible();
 
   await expect(page.getByLabel("運用期間の年")).toHaveValue("2");
   await click(page, "税引後");
   const rate = page.getByLabel("想定年利（%）");
   await rate.fill("-");
-  await expect(page.getByRole("region", { name: "資産推移" })).toHaveCount(0);
+  await expect(page.locator(".last-result canvas")).toBeVisible();
+  await expect(page.locator(".stale-label")).toContainText("前回の試算");
   await rate.fill("-2.5");
   await expect(page.getByRole("region", { name: "資産推移" })).toContainText(
     "評価額（税引後）",
@@ -942,7 +948,7 @@ test("枠超過分を課税口座へ振り分け、再読込、初期化と取�
   page.once("dialog", (d) => d.accept());
   await click(page, "保存・印刷");
   await click(page, "入力をすべて消す");
-  await expect(page.locator(".total-value")).toHaveText("0円");
+  await expect(page.locator(".total-value")).toHaveCount(0);
   await click(page, "1つ前に戻す");
   await expect(page.locator(".total-value")).toHaveText("2,997,000円");
 });
@@ -986,7 +992,7 @@ test("初期資産・積立の空欄は0円、運用年数の未入力は入力�
   await initial.clear();
   await expect(result.locator(".total-value")).toHaveText("240,000円");
   await monthly.clear();
-  await expect(result.locator(".total-value")).toHaveText("0円");
+  await expect(result.locator(".total-value")).toHaveCount(0);
   await monthly.blur();
   await expect(initial).toHaveValue("0");
   await expect(monthly).toHaveValue("0");
@@ -1019,7 +1025,7 @@ test("購入時の金額を別に指定して再読込し、連動に戻せる",
   await expect(cost).toHaveCount(0);
 });
 
-test("年利は直接入力の6桁を保存し、バーを動かしたときだけ0.1%刻みにする", async ({
+test("年利は直接入力の6桁を保存し、変更後の年利に反映する", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 850 });
@@ -1038,7 +1044,8 @@ test("年利は直接入力の6桁を保存し、バーを動かしたときだ�
   await rate.fill("8");
   await rate.blur();
   await expect(rate).toHaveValue("8.0");
-  await page.getByLabel("年利を調整").press("ArrowRight");
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await rate.fill("8.1");
   await expect(rate).toHaveValue("8.1");
   await page
     .getByText("条件変更・積立停止/再開・一括投資", { exact: true })
@@ -1173,8 +1180,8 @@ test("積立額の逆算を反映して複数操作を戻し、別プランと�
 }) => {
   await page.goto("/");
   const goal = page.getByLabel("目標資産額（円）");
+  await page.getByText("目標資産額・積立額の逆算").click();
   await goal.fill("1200000");
-  await page.getByText("必要な積立額を逆算").click();
   await click(page, "必要額を計算");
   await click(page, "この積立額を反映");
   const amount = page.getByLabel("毎月の積立額（円）");
@@ -1194,6 +1201,78 @@ test("積立額の逆算を反映して複数操作を戻し、別プランと�
   await expect(page.locator(".plan-tools")).toContainText(
     "全売却後の差（編集中 − 比較先） 120,000円",
   );
+  await click(page, "閉じる");
+  const plans = page.getByLabel("編集中のプラン", { exact: true });
+  await plans.selectOption({ index: 0 });
+  await expect(amount).toHaveValue("100000");
+  await backup(page);
+  const download = page.waitForEvent("download");
+  await click(page, "全プランを保存（JSON）");
+  const file = await download;
+  await page
+    .getByLabel(/バックアップから復元/)
+    .setInputFiles(await file.path());
+  page.once("dialog", (d) => d.accept());
+  await click(page, "全プランを追加復元（2件）");
+  await expect(plans.locator("option")).toHaveCount(4);
+  await plans.selectOption({ index: 3 });
+  await expect(amount).toHaveValue("110000");
+});
+
+test("入力を同じ値に戻してもやり直し履歴が残り、編集を確定すると消える", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const amount = page.getByLabel("毎月の積立額（円）");
+  const years = page.getByLabel("運用期間の年");
+  const redo = page.getByRole("button", { name: "やり直す" });
+  await amount.fill("10000");
+  await years.fill("2");
+  await click(page, "1つ前に戻す");
+  await amount.clear();
+  await amount.pressSequentially("10000");
+  await amount.blur();
+  await redo.click();
+  await expect(years).toHaveValue("2");
+  await expect(page.locator(".total-value")).toHaveText("240,000円");
+  await click(page, "1つ前に戻す");
+  await amount.fill("12000");
+  await expect(redo).toBeDisabled();
+  await click(page, "毎月定額");
+  await expect(page.locator(".last-result .total-value")).toHaveText(
+    "144,000円",
+  );
+  await expect(page.locator(".result-pending")).toContainText("売却額を入力");
+  await page.getByLabel("売却額（税引前）（円）").fill("1000");
+  await expect(page.locator(".last-result")).toHaveCount(0);
+});
+
+test("ボーナス一括分だけ別年利に分け、資産ごとに超過分を選択できる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await month(page, "運用開始", "2039", "1");
+  await page.getByLabel("毎月の積立額（円）").fill("100000");
+  await page.getByLabel("口座区分").selectOption("NISAつみたて投資枠");
+  await page.getByLabel("NISA枠を超えた分").selectOption("growth-taxable");
+  await click(page, "ボーナス月に成長枠で一括投資");
+  await page.getByLabel("一括投資額（円）").fill("500000");
+  await expect(page.locator(".total-value")).toHaveText("1,700,000円");
+  await click(page, "一括分を別の資産に分ける");
+  await expect(page.locator(".total-value")).toHaveText("1,700,000円");
+  await expect(page.getByLabel("口座区分").last()).toHaveValue(
+    "NISA成長投資枠",
+  );
+  await page.getByLabel("想定年利（%）").last().fill("10");
+  await page.getByLabel("NISA枠を超えた分").last().selectOption("skip");
+  await saved(page);
+  await page.reload();
+  await expect(page.getByLabel("NISA枠を超えた分").first()).toHaveValue(
+    "growth-taxable",
+  );
+  await expect(page.getByLabel("NISA枠を超えた分").last()).toHaveValue("skip");
+  await expect(page.getByLabel("想定年利（%）").first()).toHaveValue("0.0");
+  await expect(page.locator(".total-value")).toHaveText("1,745,649円");
 });
 
 test("成長枠からつみたて枠に振り分け、複製後に表示順だけを入れ替える", async ({
@@ -1209,6 +1288,7 @@ test("成長枠からつみたて枠に振り分け、複製後に表示順だ�
   await click(page, "この資産を複製");
   await page.getByLabel("想定年利（%）").last().fill("10");
   const total = await page.locator(".total-value").innerText();
+  await page.getByText("並べ替え・複製").last().click();
   await click(page, "上へ移動");
   await expect(
     page.getByLabel("グラフ・明細の対象").locator("option").nth(1),
@@ -1219,7 +1299,7 @@ test("成長枠からつみたて枠に振り分け、複製後に表示順だ�
   await expect(page.locator(".total-value")).toHaveText(total);
   await saved(page);
   await page.reload();
-  await expect(page.getByLabel("NISA枠を超えた分")).toHaveValue(
+  await expect(page.getByLabel("NISA枠を超えた分").first()).toHaveValue(
     "regular-taxable",
   );
   await expect(
@@ -1273,6 +1353,7 @@ test("内訳はPCで4列、スマホで2列。損失は総資産と異なる色�
   await page.goto("/");
   await page.getByLabel("初期資産額（円）").fill("1000000");
   await page.getByLabel("想定年利（%）").fill("-5");
+  await page.getByText("試算の内訳", { exact: true }).click();
   const summary = page.locator(".overview");
   await expect(summary.locator(".loss")).toHaveCount(1);
   await expect(summary.locator(".loss").first()).toHaveText("-50,000円");

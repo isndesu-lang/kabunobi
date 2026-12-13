@@ -1,10 +1,10 @@
-import { useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { formatRate } from "./settlementDisplay";
 import { readRate, readYen } from "./engine/planInputs";
 
 type NumericProps = {
   inputId?: string;
-  labelNote?: string;
+  labelNote?: ReactNode;
   label: string;
   value: string;
   unit: "円" | "%" | "年" | "か月";
@@ -29,6 +29,7 @@ export function AmountField({
 }: NumericProps) {
   const generatedId = useId();
   const id = inputId ?? generatedId;
+  const touched = useRef(false);
   const [editing, setEditing] = useState(false);
   const [visited, setVisited] = useState(false);
   const partial = /^[+−-]?(?:\d*\.)?$/.test(value.normalize("NFKC"));
@@ -63,6 +64,7 @@ export function AmountField({
           }
           placeholder={placeholder}
           onFocus={(e) => {
+            touched.current = false;
             setEditing(true);
             if ((emptyAsZero && amount?.isZero()) || rate?.isZero())
               e.currentTarget.select();
@@ -70,11 +72,15 @@ export function AmountField({
           onBlur={() => {
             setEditing(false);
             setVisited(true);
+            if (!touched.current) return;
             if (emptyAsZero && !value.trim()) onChange("0");
             if (rate && display && display !== value && display.length <= 64)
               onChange(display);
           }}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            touched.current = true;
+            onChange(e.target.value);
+          }}
         />
         {display && display !== value && (
           <span
@@ -92,40 +98,5 @@ export function AmountField({
         </p>
       )}
     </div>
-  );
-}
-
-export function RangeField({
-  label,
-  unit,
-  value,
-  min,
-  max,
-  step,
-  onChange,
-}: {
-  label: string;
-  unit: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  onChange: (n: number) => void;
-}) {
-  const valid = Number.isFinite(value) && value >= min && value <= max;
-  if (!valid) return null;
-  const track = ((value - min) / (max - min)) * 100 + "%";
-  return (
-    <input
-      type="range"
-      aria-label={label}
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      aria-valuetext={(step === 0.1 ? value.toFixed(1) : value) + unit}
-      style={{ backgroundSize: track + " 4px" }}
-      onChange={(e) => onChange(e.target.valueAsNumber)}
-    />
   );
 }

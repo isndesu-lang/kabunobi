@@ -45,9 +45,14 @@ export function usePlanLibrary() {
     setFuture([]);
     endFieldEdit();
   }
-  const editingField = useRef(false);
+  const editingField = useRef<{
+    field: HTMLInputElement;
+    baseline: Library;
+    past: Library[];
+    future: Library[];
+  } | null>(null);
   function endFieldEdit() {
-    editingField.current = false;
+    editingField.current = null;
   }
   const expected = useRef(boot.raw);
   const blocked = useRef(Boolean(boot.issue));
@@ -141,15 +146,33 @@ export function usePlanLibrary() {
   function edit(transform: (p: Plan) => Plan) {
     // 同じ入力欄での連続入力と、フォーカスを外したときの整形を1回にまとめる。
     const lib = current.current;
-    if (!editingField.current) setPast((list) => [...list.slice(-29), lib]);
-    setFuture([]);
+    const active = lib.plans.find((p) => p.id === lib.activeId)!;
+    const next = transform(active);
+    const value = JSON.stringify(next);
+    if (JSON.stringify(active) === value) return;
     const field = document.activeElement;
-    editingField.current =
+    if (
       field instanceof HTMLInputElement &&
-      (field.type === "text" || field.type === "range");
+      field.type === "text" &&
+      field !== editingField.current?.field
+    ) {
+      editingField.current = { field, baseline: lib, past, future };
+    }
+    const group = editingField.current;
+    const baseline = group?.baseline ?? lib;
+    const original = baseline.plans.find((p) => p.id === lib.activeId);
+    if (group && JSON.stringify(original) === value) {
+      // 消して同じ値を入力し直した場合は、元のやり直し履歴も復元する。
+      setPast(group.past);
+      setFuture(group.future);
+      save(baseline);
+      return;
+    }
+    setPast([...(group?.past ?? past).slice(-29), baseline]);
+    setFuture([]);
     save({
       ...lib,
-      plans: lib.plans.map((p) => (p.id === lib.activeId ? transform(p) : p)),
+      plans: lib.plans.map((p) => (p === active ? next : p)),
     });
   }
   function reload() {

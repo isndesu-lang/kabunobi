@@ -144,6 +144,20 @@ export function TrendChart({
               font: { family: font, size: print ? 11 : 12 },
               callback: function (value, index) {
                 const maxTicks = this.width < 420 ? 4 : 6;
+                if (months.length >= 24) {
+                  const month = months[Number(value)]!;
+                  if (!month.endsWith("-01")) return null;
+                  const first =
+                    Number(months[0]!.slice(0, 4)) +
+                    (months[0]!.endsWith("-01") ? 0 : 1);
+                  const years = Number(months.at(-1)!.slice(0, 4)) - first + 1;
+                  const step =
+                    [1, 2, 3, 5, 10, 15, 20, 25, 50].find(
+                      (n) => Math.ceil(years / n) <= maxTicks,
+                    ) ?? 50;
+                  const year = Number(month.slice(0, 4));
+                  return year % step === 0 ? year + "年" : null;
+                }
                 const count = Math.min(months.length, maxTicks);
                 const visible = Array.from({ length: count }, (_, i) =>
                   Math.round(
@@ -368,13 +382,18 @@ export function GoalCard({
   goal: Goal;
   onGoal: (goal: Goal) => void;
 }) {
+  const [open, setOpen] = useState(!!goal.yen);
   const target = readYen(goal.yen);
   const percent = target?.gt(0)
     ? result[goal.basis].div(target).times(100)
     : null;
   return (
-    <section className="panel goal" aria-labelledby="goal">
-      <h3 id="goal">目標資産額</h3>
+    <details
+      className="goal"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>目標資産額・積立額の逆算</summary>
       <AmountField
         label="目標資産額"
         value={goal.yen}
@@ -414,7 +433,7 @@ export function GoalCard({
         </p>
       )}
       {children}
-    </section>
+    </details>
   );
 }
 
@@ -484,7 +503,11 @@ export default function ProjectionChart({
             積立額を入力する
           </button>
           {onExample && (
-            <button type="button" className="text-button" onClick={onExample}>
+            <button
+              type="button"
+              className="secondary example-button"
+              onClick={onExample}
+            >
               毎月3万円・年5％・20年で試す
             </button>
           )}

@@ -50,6 +50,7 @@ export type Asset = Pick<
   minimumYen?: string;
   refillFrom?: readonly string[];
   fundingCashId?: string;
+  overflow?: OverflowMode;
 };
 export type AssetErrors = Omit<BasicPlanErrors, "duration" | "startMonth"> & {
   name?: string;
@@ -79,7 +80,20 @@ export function overflowMode(options: NisaOptions) {
   return options.taxableOverflow ? "taxable" : "skip";
 }
 
-type OverflowMode = ReturnType<typeof overflowMode>;
+export type OverflowMode = ReturnType<typeof overflowMode>;
+
+// 旧版の全体設定は個別設定のない資産にだけ適用する。
+export function assetOverflow(a: Asset, fallback: OverflowMode): OverflowMode {
+  const mode = a.overflow ?? fallback;
+  const bucket = nisaBucket(a.account);
+  if (
+    (bucket === "growth" && mode.startsWith("growth")) ||
+    (bucket === "regular" && mode.startsWith("regular"))
+  ) {
+    return mode.endsWith("-taxable") ? "taxable" : "skip";
+  }
+  return mode;
+}
 type Destination = "regular" | "growth" | "taxable";
 function destinations(
   mode: OverflowMode,
@@ -105,7 +119,7 @@ export function withOverflowAccounts(
 ) {
   const extra = assets.flatMap((a) => {
     const bucket = nisaBucket(a.account);
-    const targets = destinations(mode, bucket);
+    const targets = destinations(assetOverflow(a, mode), bucket);
     if (
       bucket === "regular" &&
       !targets.includes("growth") &&
@@ -195,6 +209,7 @@ export type PortfolioResult =
       errors: Map<string, AssetErrors>;
       message: string;
       nisaOverflow?: boolean;
+      nisaAssetId?: string;
       withdrawal?: { id: string; reason: string; amount: boolean };
     }
   | ({
@@ -307,14 +322,16 @@ function fundPurchases(
           ? byId.get(overflowId(p.id, "growth"))!
           : p;
       if (buyer.bucket && funded.gt(0)) {
+        const policy = assetOverflow(p.asset, mode);
         const purchase = ledger.purchase(
           buyer.bucket,
           funded,
-          mode !== "strict",
+          policy !== "strict",
         );
         if (!purchase.ok)
           return {
             ok: false as const,
+            assetId: p.id,
             message:
               yearMonth + "（" + p.asset.name + "）：" + purchase.message,
           };
@@ -322,7 +339,7 @@ function fundPurchases(
         if (purchase.skipped.gt(0)) {
           let remaining = purchase.skipped;
           const allocations = { regular: zero, growth: zero, taxable: zero };
-          for (const target of destinations(mode, buyer.bucket)) {
+          for (const target of destinations(policy, buyer.bucket)) {
             if (kind === "lumpSum" && target === "regular") continue;
             if (remaining.isZero()) break;
             const extra = byId.get(overflowId(p.id, target))!;
@@ -330,7 +347,7 @@ function fundPurchases(
             if (target !== "taxable") {
               // 同じ台帳を使い、他の資産で使用済みの年間枠・総枠も差し引く。
               const next = ledger.purchase(target, remaining, true);
-              if (!next.ok) return next;
+              if (!next.ok) return { ...next, assetId: p.id };
               allocated = next.amount;
             }
             allocations[target] = allocated;
@@ -550,7 +567,12 @@ export function calculatePortfolio(
       mode,
       nisaAdjustments,
     );
-    if (!funded.ok) return { ...invalid(funded.message), nisaOverflow: true };
+    if (!funded.ok)
+      return {
+        ...invalid(funded.message),
+        nisaOverflow: true,
+        nisaAssetId: funded.assetId,
+      };
     for (const p of ordered) {
       const deposit = p.flows.lumpSum.plus(p.flows.contribution);
       p.holding.invest(deposit, period.timing);

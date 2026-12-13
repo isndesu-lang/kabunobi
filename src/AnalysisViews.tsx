@@ -249,8 +249,7 @@ export function GoalSolver({
     }
   }
   return (
-    <details className="solver">
-      <summary>必要な積立額を逆算</summary>
+    <div className="solver">
       <YearMonthField
         label="目標年月"
         value={date}
@@ -305,6 +304,6 @@ export function GoalSolver({
           </>
         )}
       </div>
-    </details>
+    </div>
   );
 }

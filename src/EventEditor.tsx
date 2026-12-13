@@ -22,6 +22,7 @@ const valueLabels = {
 };
 
 interface Props {
+  onSplit: (id: string) => void;
   cash?: boolean;
   regular?: boolean;
   events: readonly PlanEvent[];
@@ -33,6 +34,7 @@ interface Props {
 
 export default function EventEditor({
   cash,
+  onSplit,
   regular,
   events,
   errors,
@@ -219,6 +221,27 @@ export default function EventEditor({
                     onChange={(value) => edit(id, { value })}
                   />
                 )}
+                {!cash &&
+                  event.kind === "lumpSum" &&
+                  (!regular || event.growthPurchase) && (
+                    <div className="split-rate">
+                      <p className="hint">
+                        通常はこの資産と同じ年利です。別の資産に分けると、年利や取り崩しを個別に設定できます。
+                      </p>
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={
+                          !event.value.trim() ||
+                          !!error?.value ||
+                          !!error?.month
+                        }
+                        onClick={() => onSplit(id)}
+                      >
+                        一括分を別の資産に分ける
+                      </button>
+                    </div>
+                  )}
               </div>
               <button
                 className="remove-event"
