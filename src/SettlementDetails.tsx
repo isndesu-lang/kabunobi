@@ -1,15 +1,117 @@
 import YearMonthField from "./YearMonthField";
-import type { PortfolioResult } from "./engine/portfolio";
+import type { Projection } from "./engine/results";
+import { nisaBucket } from "./engine/nisa";
 import { nisaLimits, taxSources } from "./engine/taxPolicy";
 import { shortageYen, yen } from "./settlementDisplay";
 import { zero } from "./engine/monthly";
+
+function PurchaseSummary({
+  result,
+  index,
+}: {
+  result: Projection;
+  index: number;
+}) {
+  const limits = result.nisa[index]!;
+  const bought = { regular: zero, growth: zero, taxable: zero };
+  for (const asset of result.assets) {
+    if (asset.account === "現金") continue;
+    const row = asset.rows[index]!;
+    const key = nisaBucket(asset.account) ?? "taxable";
+    bought[key] = bought[key].plus(row.contribution).plus(row.lumpSum);
+  }
+  const skipped = result.nisaAdjustments.reduce(
+    (sum, a) => (a.yearMonth === limits.yearMonth ? sum.plus(a.skipped) : sum),
+    zero,
+  );
+  const total = bought.regular.plus(bought.growth).plus(bought.taxable);
+  const annual = [
+    [
+      "つみたて枠",
+      bought.regular,
+      limits.regularAnnual,
+      nisaLimits.annual.regular,
+    ],
+    ["成長枠", bought.growth, limits.growthAnnual, nisaLimits.annual.growth],
+  ] as const;
+  return (
+    <>
+      <div className="purchase-total">
+        この月の購入額<strong>{yen(total)}</strong>
+      </div>
+      <table className="nisa-totals" aria-label="口座別の購入額と年間枠の残り">
+        <thead>
+          <tr>
+            <th scope="col">購入先</th>
+            <th scope="col">購入額</th>
+            <th scope="col">年間枠の残り</th>
+          </tr>
+        </thead>
+        <tbody>
+          {annual.map(([name, amount, left, limit]) => (
+            <tr key={name}>
+              <th scope="row">{name}</th>
+              <td>{yen(amount)}</td>
+              <td>
+                {yen(left)}
+                <progress
+                  aria-label={name + "の年間枠の残り"}
+                  max={limit.toNumber()}
+                  value={left.toNumber()}
+                />
+              </td>
+            </tr>
+          ))}
+          {bought.taxable.gt(0) && (
+            <tr>
+              <th scope="row">課税口座</th>
+              <td>{yen(bought.taxable)}</td>
+              <td>—</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {skipped.gt(0) && (
+        <p className="purchase-skipped">
+          枠不足で見送り <strong>{shortageYen(skipped)}</strong>
+        </p>
+      )}
+      {limits.total.lt(limits.regularAnnual.plus(limits.growthAnnual)) && (
+        <p className="hint">
+          両枠を合わせて使えるのは、保有限度額の残り{yen(limits.total)}
+          までです。
+        </p>
+      )}
+      {limits.growth.lt(limits.growthAnnual) &&
+        limits.growth.lt(limits.total) && (
+          <p className="hint">
+            成長投資枠は保有限度額まで残り{yen(limits.growth)}です。
+          </p>
+        )}
+      <details className="nisa-cap">
+        <summary>
+          保有限度額の残り <span>{yen(limits.total)}</span>
+        </summary>
+        <p className="hint">
+          うち成長投資枠の残り {yen(limits.growth)}
+          。購入できるのは年間枠と保有限度額の両方が残っている範囲です。
+        </p>
+        {annual.map(([name, , left, limit]) => (
+          <p className="hint" key={name}>
+            {name}の年間使用額 {yen(limit.minus(left))} ／ {yen(limit)}
+          </p>
+        ))}
+      </details>
+    </>
+  );
+}
 
 export default function SettlementDetails({
   result,
   selected,
   onSelect,
 }: {
-  result: Extract<PortfolioResult, { ok: true }>;
+  result: Projection;
   selected: string;
   onSelect: (month: string) => void;
 }) {
@@ -30,7 +132,7 @@ export default function SettlementDetails({
   const adjustments = result.nisaAdjustments.filter(
     (r) => r.yearMonth === month,
   );
-  const limits = result.nisa.find((n) => n.yearMonth === month);
+  const index = result.nisa.findIndex((n) => n.yearMonth === month);
   const names = new Map<string, string>();
   const seen = new Set<string>();
   for (const a of result.assets) {
@@ -42,37 +144,48 @@ export default function SettlementDetails({
     <>
       {months.length > 0 && (
         <>
-          <h3>取引明細{result.nisa.length > 0 && "・NISA枠"}</h3>
-          {month && (
-            <YearMonthField
-              label="明細の年月"
-              value={month}
-              choices={months}
-              onChange={onSelect}
-            />
+          <div className="transaction-heading">
+            <h3>取引明細{result.nisa.length > 0 && "・NISA枠"}</h3>
+            {month && (
+              <YearMonthField
+                label="明細の年月"
+                value={month}
+                choices={months}
+                onChange={onSelect}
+              />
+            )}
+          </div>
+          {index >= 0 && <PurchaseSummary result={result} index={index} />}
+          {(adjustments.length > 0 || purchases.length > 0) && (
+            <details className="purchase-lines">
+              <summary>資産ごとの購入明細</summary>
+              {adjustments.map((a, i) => (
+                <p className="hint" key={i}>
+                  {names.get(a.asset)}の
+                  {a.kind === "lumpSum" ? "一括投資" : "積立"}
+                  <br />
+                  {[
+                    a.amount.gt(0) && yen(a.amount) + "を購入",
+                    a.growth.gt(0) && "成長投資枠で" + yen(a.growth) + "を購入",
+                    a.taxable.gt(0) && "課税口座で" + yen(a.taxable) + "を購入",
+                    a.skipped.gt(0) && shortageYen(a.skipped) + "を見送り",
+                  ]
+                    .filter(Boolean)
+                    .join("、")}
+                  （{a.reason}）
+                </p>
+              ))}
+              {purchases.map((p, i) => (
+                <p className="hint" key={i}>
+                  {names.get(p.source)}から{names.get(p.asset)}を
+                  {p.kind === "lumpSum" ? "一括購入" : "積立購入"}{" "}
+                  {yen(p.amount)}
+                  {p.shortage.gt(0) &&
+                    "（不足 " + shortageYen(p.shortage) + "）"}
+                </p>
+              ))}
+            </details>
           )}
-          {adjustments.map((a, i) => (
-            <p className="hint" key={i}>
-              {names.get(a.asset)}の{a.kind === "lumpSum" ? "一括投資" : "積立"}
-              は、{a.reason}に合わせて
-              {yen(a.amount)}を購入し、
-              {a.growth.gt(0) &&
-                "成長投資枠で" +
-                  yen(a.growth) +
-                  "を購入" +
-                  (a.skipped.gt(0) ? "、" : "しました。")}
-              {a.taxable.gt(0) &&
-                "超過分の" + yen(a.taxable) + "を課税口座で購入しました。"}
-              {a.skipped.gt(0) && shortageYen(a.skipped) + "を見送りました。"}
-            </p>
-          ))}
-          {purchases.map((p, i) => (
-            <p className="hint" key={i}>
-              {names.get(p.source)}から{names.get(p.asset)}を
-              {p.kind === "lumpSum" ? "一括購入" : "積立購入"} {yen(p.amount)}
-              {p.shortage.gt(0) && "（不足 " + shortageYen(p.shortage) + "）"}
-            </p>
-          ))}
           {records.map((r, i) => (
             <div className="settlement" key={i}>
               <h4>
@@ -95,7 +208,7 @@ export default function SettlementDetails({
                   aria-label={r.label + "の売却明細"}
                   tabIndex={0}
                 >
-                  <table>
+                  <table className="sale-table">
                     <thead>
                       <tr>
                         <th>原資</th>
@@ -111,13 +224,19 @@ export default function SettlementDetails({
                       {r.lines.map((l) => (
                         <tr key={l.assetId}>
                           <th scope="row">{names.get(l.assetId)}</th>
-                          <td>{yen(l.gross)}</td>
-                          <td>{yen(l.tax)}</td>
-                          <td>{yen(l.net)}</td>
-                          <td>{l.cash ? "—" : yen(l.soldBasis)}</td>
-                          <td>{l.cash ? "—" : yen(l.realized)}</td>
+                          <td data-label="売却・出金額">{yen(l.gross)}</td>
+                          <td data-label="概算税額">{yen(l.tax)}</td>
+                          <td data-label="手取り額">{yen(l.net)}</td>
+                          <td data-label="売却分の取得額">
+                            {l.cash ? "—" : yen(l.soldBasis)}
+                          </td>
+                          <td data-label="実現損益">
+                            {l.cash ? "—" : yen(l.realized)}
+                          </td>
                           {r.allocation === "weighted" && (
-                            <td>{shortageYen(l.shortage)}</td>
+                            <td data-label="割当の不足">
+                              {shortageYen(l.shortage)}
+                            </td>
                           )}
                         </tr>
                       ))}
@@ -127,7 +246,16 @@ export default function SettlementDetails({
                         <tr>
                           <th scope="row">合計</th>
                           {(["gross", "tax", "net"] as const).map((k) => (
-                            <td key={k}>
+                            <td
+                              key={k}
+                              data-label={
+                                {
+                                  gross: "売却・出金額",
+                                  tax: "概算税額",
+                                  net: "手取り額",
+                                }[k]
+                              }
+                            >
                               {yen(
                                 r.lines.reduce(
                                   (sum, l) => sum.plus(l[k]),
@@ -144,47 +272,6 @@ export default function SettlementDetails({
               )}
             </div>
           ))}
-          {limits && (
-            <dl className="totals nisa-totals">
-              {(
-                [
-                  [
-                    "つみたて枠（年間）",
-                    limits.regularAnnual,
-                    nisaLimits.annual.regular,
-                  ],
-                  [
-                    "成長枠（年間）",
-                    limits.growthAnnual,
-                    nisaLimits.annual.growth,
-                  ],
-                  ["非課税保有限度額", limits.total, nisaLimits.total],
-                  ["うち成長投資枠", limits.growth, nisaLimits.growth],
-                ] as const
-              ).map(([title, left, limit]) => {
-                const used = limit.minus(left);
-                return (
-                  <div key={title}>
-                    <dt>{title}</dt>
-                    <dd>
-                      残り {yen(left)}
-                      <progress
-                        aria-label={title + "の使用額"}
-                        max={limit.toNumber()}
-                        value={used.toNumber()}
-                      />
-                      <small>使用済み {yen(used)}</small>
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-          )}
-          {limits && (
-            <p className="hint">
-              年間枠と保有限度額の両方が残っている範囲で購入できます。自動調整時は一括投資、積立の順で、同じ種類は上の資産から枠を使います。見送った分は翌月に上乗せしません。
-            </p>
-          )}
         </>
       )}
     </>

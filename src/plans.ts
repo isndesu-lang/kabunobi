@@ -181,8 +181,7 @@ function validPlan(p: unknown): p is Plan {
     (p.autoLimitNisa === undefined || typeof p.autoLimitNisa === "boolean") &&
     (p.taxableOverflow === undefined ||
       typeof p.taxableOverflow === "boolean") &&
-    (p.growthOverflow === undefined || typeof p.growthOverflow === "boolean") &&
-    !(p.taxableOverflow && p.growthOverflow)
+    (p.growthOverflow === undefined || typeof p.growthOverflow === "boolean")
   );
 }
 export function decodeLibrary(raw: string): Library {

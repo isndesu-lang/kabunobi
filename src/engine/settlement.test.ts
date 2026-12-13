@@ -589,6 +589,101 @@ describe("年利変更と入金", () => {
 });
 describe("NISAの購入額を残り枠に合わせる", () => {
   const grow = { autoLimitNisa: true, growthOverflow: true };
+  it("使わない振り分け先を省き、購入した口座と取り崩しの設定先を残す", () => {
+    const options = { ...grow, taxableOverflow: true };
+    const regularOnly = calculatePortfolio(
+      period,
+      [{ ...regular, monthlyYen: "30000" }],
+      options,
+    );
+    if (!regularOnly.ok) throw new Error(regularOnly.message);
+    expect(regularOnly.assets.map((a) => a.id)).toEqual(["regular"]);
+    const r = calculatePortfolio(
+      period,
+      [{ ...regular, monthlyYen: "1300000" }],
+      {
+        ...options,
+        withdrawals: [
+          rule({
+            sources: [{ assetId: "nisa-overflow:regular", weight: "100" }],
+          }),
+        ],
+      },
+    );
+    if (!r.ok) throw new Error(r.message);
+    expect(r.assets.map((a) => a.balance.toNumber())).toEqual([
+      1200000, 100000, 0,
+    ]);
+    expect(r.records[0]!.shortage.toNumber()).toBe(300000);
+  });
+  it("両枠を使い切った月の残りだけを課税口座で買い、年明けに優先順を戻す", () => {
+    const r = calculatePortfolio(
+      { ...period, startMonth: "2039-12", months: "2" },
+      [
+        {
+          ...regular,
+          monthlyYen: "4000000",
+          events: [
+            {
+              id: "cut",
+              kind: "contribution",
+              month: "2040-01",
+              value: "50000",
+            },
+          ],
+        },
+      ],
+      { ...grow, taxableOverflow: true },
+    );
+    if (!r.ok) throw new Error(r.message);
+    expect(
+      r.assets.map((a) => a.rows.map((row) => row.contribution.toNumber())),
+    ).toEqual([
+      [1200000, 50000],
+      [2400000, 0],
+      [400000, 0],
+    ]);
+    expect(r.principal.toNumber()).toBe(4050000);
+    expect(r.nisa[1]!.total.toNumber()).toBe(14350000);
+    expect(r.nisaAdjustments[0]!.skipped.isZero()).toBe(true);
+  });
+  it("現金不足を除いた分だけを両枠と課税口座に振り分け、課税分の売却益だけに課税する", () => {
+    const r = calculatePortfolio(
+      { ...period, years: "1" },
+      [
+        { ...cash, initialYen: "4700000", minimumYen: "100000" },
+        {
+          ...regular,
+          monthlyYen: "5000000",
+          annualPercent: "10",
+          fundingCashId: "cash",
+          events: [{ id: "stop", kind: "pause", month: "2039-02", value: "" }],
+        },
+      ],
+      {
+        ...grow,
+        taxableOverflow: true,
+        withdrawals: [
+          rule({
+            startMonth: "2040-01",
+            value: "1100000",
+            sources: [{ assetId: "nisa-overflow:regular", weight: "100" }],
+          }),
+        ],
+      },
+    );
+    if (!r.ok) throw new Error(r.message);
+    expect(
+      r.cashPurchases.map((p) => p.amount.toNumber()).sort((a, b) => a - b),
+    ).toEqual([1000000, 1200000, 2400000]);
+    expect(
+      r.cashPurchases.find((p) => p.asset === "regular")!.shortage.toNumber(),
+    ).toBe(400000);
+    expect(r.principal.toNumber()).toBe(4700000);
+    expect(r.assets[0]!.balance.toNumber()).toBe(100000);
+    expect(r.tax.round().toNumber()).toBe(20315);
+    expect(r.spent.round().toNumber()).toBe(1079685);
+  });
   it("つみたて枠を優先し、超過月は成長枠を使い、翌年はつみたて枠に戻る", () => {
     const r = calculatePortfolio(
       { ...period, years: "1" },

@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
 import { AmountField, RangeField } from "./InputFields";
 import { readRate } from "./engine/planInputs";
@@ -8,6 +9,9 @@ import { accounts, type Asset, type AssetErrors } from "./engine/portfolio";
 
 interface Props {
   asset: Asset;
+  periodFields?: ReactNode;
+  timingFields?: ReactNode;
+  nisaOptions?: ReactNode;
   assets: readonly Asset[];
   index: number;
   errors?: AssetErrors;
@@ -19,6 +23,9 @@ interface Props {
 
 export default function AssetEditor({
   asset,
+  periodFields,
+  timingFields,
+  nisaOptions,
   assets,
   index,
   errors,
@@ -28,13 +35,13 @@ export default function AssetEditor({
   onRemove,
 }: Props) {
   const cash = asset.account === "現金";
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const rate = readRate(asset.annualPercent);
-  return (
-    <fieldset className="investment">
-      <legend className="sr-only">資産{index + 1}</legend>
+  const nameField = (
+    <>
       <div className="asset-title">
-        <div className="asset-name">
+        <label className="asset-name">
           <i className="color-dot" style={{ background: assetColor(index) }} />
           <input
             id={asset.id + "-name"}
@@ -45,27 +52,7 @@ export default function AssetEditor({
             aria-invalid={!!errors?.name}
             onChange={(e) => onEdit({ name: e.target.value })}
           />
-        </div>
-        <select
-          aria-label="口座区分"
-          value={asset.account}
-          onChange={(e) => {
-            const account = e.target.value as Asset["account"];
-            onEdit(
-              account === "現金"
-                ? { account, annualPercent: "0" }
-                : { account },
-            );
-          }}
-        >
-          {accounts
-            .filter((a) => a !== "指定なし" || asset.account === a)
-            .map((account) => (
-              <option key={account} value={account}>
-                {account === "指定なし" ? "指定なし（課税扱い）" : account}
-              </option>
-            ))}
-        </select>
+        </label>
         {onRemove && (
           <button
             className="icon-button plain danger"
@@ -78,47 +65,15 @@ export default function AssetEditor({
         )}
       </div>
       {errors?.name && <p className="error">{errors.name}</p>}
-      <AmountField
-        label="初期資産額"
-        labelNote={cash ? undefined : "現在の評価額"}
-        emptyAsZero
-        value={asset.initialYen}
-        unit="円"
-        error={errors?.initialYen}
-        onChange={(initialYen) => onEdit({ initialYen })}
-      />
-      {!cash && (
-        <>
-          <label className="check-line">
-            <input
-              type="checkbox"
-              checked={asset.initialCostYen !== undefined}
-              onChange={(e) =>
-                onEdit({
-                  initialCostYen: e.target.checked
-                    ? asset.initialYen.trim() || "0"
-                    : undefined,
-                })
-              }
-            />
-            購入時の金額が現在の評価額と違う
-          </label>
-          {asset.initialCostYen !== undefined && (
-            <>
-              <AmountField
-                label="購入時の金額"
-                value={asset.initialCostYen}
-                unit="円"
-                error={errors?.initialCostYen}
-                onChange={(initialCostYen) => onEdit({ initialCostYen })}
-              />
-              <p className="hint">
-                100万円で買って今150万円なら、初期資産額は150万円、購入時の金額は100万円です。
-              </p>
-            </>
-          )}
-        </>
-      )}
+    </>
+  );
+  const hasBalance =
+    !!asset.initialYen.trim() &&
+    Number(asset.initialYen.normalize("NFKC")) !== 0;
+  return (
+    <fieldset className="investment">
+      <legend className="sr-only">資産{index + 1}</legend>
+      {onRemove && nameField}
       <AmountField
         inputId={index === 0 ? "first-monthly" : undefined}
         label="毎月の積立額"
@@ -151,6 +106,75 @@ export default function AssetEditor({
           )}
         </>
       )}
+
+      {periodFields}
+      <label className="account-row">
+        口座区分
+        <select
+          aria-label="口座区分"
+          value={asset.account}
+          onChange={(e) => {
+            const account = e.target.value as Asset["account"];
+            onEdit(
+              account === "現金"
+                ? { account, annualPercent: "0" }
+                : { account },
+            );
+          }}
+        >
+          {accounts
+            .filter((a) => a !== "指定なし" || asset.account === a)
+            .map((account) => (
+              <option key={account} value={account}>
+                {account === "指定なし" ? "指定なし（課税扱い）" : account}
+              </option>
+            ))}
+        </select>
+      </label>
+      {errors?.account && <p className="error">{errors.account}</p>}
+      {nisaOptions}
+      <AmountField
+        label="初期資産額"
+        labelNote={cash || !hasBalance ? undefined : "現在の評価額"}
+        emptyAsZero
+        value={asset.initialYen}
+        unit="円"
+        error={errors?.initialYen}
+        onChange={(initialYen) => onEdit({ initialYen })}
+      />
+      {!cash && (hasBalance || asset.initialCostYen !== undefined) && (
+        <>
+          <label className="check-line">
+            <input
+              type="checkbox"
+              checked={asset.initialCostYen !== undefined}
+              onChange={(e) =>
+                onEdit({
+                  initialCostYen: e.target.checked
+                    ? asset.initialYen.trim() || "0"
+                    : undefined,
+                })
+              }
+            />
+            購入時の金額が現在の評価額と違う
+          </label>
+          {asset.initialCostYen !== undefined && (
+            <>
+              <AmountField
+                label="購入時の金額"
+                value={asset.initialCostYen}
+                unit="円"
+                error={errors?.initialCostYen}
+                onChange={(initialCostYen) => onEdit({ initialCostYen })}
+              />
+              <p className="hint">
+                100万円で買って今150万円なら、初期資産額は150万円、購入時の金額は100万円です。
+              </p>
+            </>
+          )}
+        </>
+      )}
+
       <div className="fields">
         {!cash &&
           (assets.some((a) => a.account === "現金") || asset.fundingCashId) && (
@@ -219,6 +243,17 @@ export default function AssetEditor({
       )}
       {(errors?.minimumYen || errors?.refillFrom) && (
         <p className="error">{errors.minimumYen ?? errors.refillFrom}</p>
+      )}
+      {!onRemove && (
+        <details
+          className="asset-events asset-advanced"
+          open={advancedOpen || !!errors?.name}
+          onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+        >
+          <summary>資産名・購入時期</summary>
+          {nameField}
+          {timingFields}
+        </details>
       )}
       <EventEditor
         cash={cash}

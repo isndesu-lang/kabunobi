@@ -51,7 +51,11 @@ export default function PrintReport({
     };
   }, []);
   if (!printing) return null;
-  const accounts = withOverflowAccounts(plan.assets, overflowMode(plan));
+  const accounts = withOverflowAccounts(
+    plan.assets,
+    overflowMode(plan),
+    result.assets,
+  );
   const compact =
     accounts.length > 1 ||
     plan.withdrawals.length > 0 ||

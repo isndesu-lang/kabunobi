@@ -5,7 +5,11 @@ const click = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true }).click();
 const assetName = (page: Page) =>
   page.getByLabel("資産名", { exact: true }).first();
-const rename = (page: Page, name: string) => assetName(page).fill(name);
+async function rename(page: Page, name: string) {
+  if (!(await assetName(page).isVisible()))
+    await page.getByText("資産名・購入時期", { exact: true }).click();
+  await assetName(page).fill(name);
+}
 async function month(page: Page, label: string, year: string, m: string) {
   await page
     .getByRole("combobox", { name: label + "年", exact: true })
@@ -198,7 +202,9 @@ test("NISA枠超過の月を知らせ、入力を修正すると結果が戻る"
   await expect(page.getByRole("img", { name: /の推移/ })).toBeVisible();
   await expect(page.getByLabel("明細の年", { exact: true })).toHaveCount(0);
   await page.getByLabel("明細の月", { exact: true }).selectOption("12");
-  await expect(page.locator("dl.nisa-totals div").first()).toContainText("0円");
+  await expect(
+    page.locator(".nisa-totals tbody tr").first().locator("td").last(),
+  ).toHaveText("0円");
   const heading = page.getByRole("heading", { name: "取引明細・NISA枠" });
   await expect(heading).toBeVisible();
   await expect(heading.locator("svg")).toHaveCount(0);
@@ -817,9 +823,8 @@ test("自動調整前の計画でも超過月からワンクリックで試算�
   await expect(page.locator(".notices")).toContainText("1,800,000円");
   await page.getByLabel("明細の月", { exact: true }).selectOption("12");
   await click(page, "2039年5月の明細");
-  await expect(page.locator(".transactions")).toContainText(
-    "200,000円を購入し、50,000円を見送り",
-  );
+  await expect(page.locator(".purchase-total strong")).toHaveText("200,000円");
+  await expect(page.locator(".purchase-skipped strong")).toHaveText("50,000円");
   await expect(page.locator(".transactions")).toBeFocused();
   await page.reload();
   await expect(page.getByLabel("毎月の積立額（円）")).toHaveValue("250000");
@@ -848,12 +853,13 @@ test("つみたて枠から成長枠への振り分けと見送りを同時に�
   ]);
   await expect(page.locator(".after-tax")).toHaveCount(0);
   await page.getByRole("button", { name: "2039年4月の明細" }).click();
-  await expect(page.locator(".transactions")).toContainText(
-    "成長投資枠で200,000円",
-  );
+  await expect(
+    page.locator(".nisa-totals tbody tr").nth(1).locator("td").first(),
+  ).toHaveText("200,000円");
   await page.getByLabel("明細の月", { exact: true }).selectOption("11");
-  await expect(page.locator(".transactions")).toContainText(
-    "成長投資枠で100,000円を購入、250,000円を見送り",
+  await expect(page.locator(".purchase-total strong")).toHaveText("100,000円");
+  await expect(page.locator(".purchase-skipped strong")).toHaveText(
+    "250,000円",
   );
   expect(
     await page.evaluate(
@@ -866,6 +872,44 @@ test("つみたて枠から成長枠への振り分けと見送りを同時に�
   await page.getByLabel("口座区分").selectOption("NISA成長投資枠");
   await expect(mode.locator('option[value="growth"]')).toHaveCount(0);
   await expect(page.locator(".total-value")).toHaveText("2,400,000円");
+});
+
+test("積立の基本項目から両枠と課税口座を一度に設定し、残り枠と購入先を照合できる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto("/");
+  await expect(assetName(page)).not.toBeVisible();
+  await page.getByLabel("毎月の積立額（円）").fill("350000");
+  await month(page, "運用開始", "2039", "1");
+  await page.getByLabel("口座区分").selectOption("NISAつみたて投資枠");
+  const mode = page.getByLabel("NISA枠を超えた分");
+  await mode.selectOption({ label: "成長投資枠 → 残りは課税口座" });
+  await expect(page.locator(".total-value")).toHaveText("4,200,000円");
+  await expect(page.locator(".notices")).toContainText(
+    "成長投資枠で2,400,000円購入、課税口座で600,000円購入",
+  );
+  await page.getByLabel("明細の月", { exact: true }).selectOption("11");
+  await expect(page.locator(".purchase-total strong")).toHaveText("350,000円");
+  await expect(page.locator(".nisa-totals tbody td")).toHaveText([
+    "0円",
+    "0円",
+    "100,000円",
+    "0円",
+    "250,000円",
+    "—",
+  ]);
+  await expect(page.locator(".purchase-skipped")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await saved(page);
+  await page.reload();
+  await expect(mode).toHaveValue("growth-taxable");
+  await expect(page.locator(".total-value")).toHaveText("4,200,000円");
 });
 
 test("枠超過分を課税口座へ振り分け、再読込、初期化と取り消し", async ({
@@ -954,7 +998,7 @@ test("購入時の金額を別に指定して再読込し、連動に戻せる",
   await page.goto("/");
   const separate = page.getByLabel("購入時の金額が現在の評価額と違う");
   const cost = page.getByLabel("購入時の金額（円）");
-  await expect(separate).not.toBeChecked();
+  await expect(separate).toHaveCount(0);
   await expect(cost).toHaveCount(0);
   await page.getByLabel("初期資産額（円）").fill("1500000");
   await separate.check();

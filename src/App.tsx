@@ -249,7 +249,6 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
   } = store.plan;
   const mode = overflowMode(store.plan);
   const hasRegular = assets.some((a) => nisaBucket(a.account) === "regular");
-  const availableAssets = withOverflowAccounts(assets, mode);
   function setAssets(f: (previous: Asset[]) => Asset[]) {
     store.edit((p) => ({ ...p, assets: f(p.assets) }));
   }
@@ -264,8 +263,8 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     store.edit((p) => ({
       ...p,
       autoLimitNisa: value !== "strict",
-      taxableOverflow: value === "taxable",
-      growthOverflow: value === "growth",
+      taxableOverflow: value === "taxable" || value === "growth-taxable",
+      growthOverflow: value === "growth" || value === "growth-taxable",
     }));
   }
   // 入力中に試算が一時的に非表示になっても、見ていた明細に戻す。
@@ -294,6 +293,11 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       taxableOverflow,
       growthOverflow,
     ],
+  );
+  const availableAssets = withOverflowAccounts(
+    assets,
+    mode,
+    result.ok ? result.assets : undefined,
   );
   const errors = result.ok ? {} : result.shared;
   const [editingYears, setEditingYears] = useState(false);
@@ -381,6 +385,161 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     setEditingAsset(null);
     window.scrollTo({ top: 0 });
   }
+  const single = assets.length === 1;
+  const addButton = (
+    <button className="text-button" type="button" onClick={addAsset}>
+      <Plus />
+      資産を追加
+    </button>
+  );
+  const backToResults = (
+    <a className="mobile-link" href="#results">
+      <ArrowUp />
+      試算結果
+    </a>
+  );
+  const periodFields = (
+    <>
+      <fieldset className="duration">
+        <legend>運用期間</legend>
+        <div className="date-inputs">
+          <label className="unit-input">
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label="運用期間の年"
+              value={input.years}
+              aria-invalid={monthValid && !!durationError}
+              aria-describedby={
+                monthValid && durationError ? "duration-error" : undefined
+              }
+              onFocus={() => setEditingYears(true)}
+              onBlur={() => setEditingYears(false)}
+              onChange={(e) => {
+                setEditingYears(true);
+                update("years", e.target.value);
+              }}
+            />
+            <span>年</span>
+          </label>
+          {fixedMonths ? (
+            <span className="fixed-date">0か月</span>
+          ) : (
+            <select
+              aria-label="運用期間の月数"
+              value={monthValid ? extraMonths : ""}
+              aria-invalid={!monthValid}
+              onChange={(e) => update("months", e.target.value)}
+            >
+              {!monthValid && (
+                <option value="" disabled>
+                  月数
+                </option>
+              )}
+              {Array.from({ length: 12 }, (_, m) => (
+                <option key={m} value={m}>
+                  {m}か月
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </fieldset>
+      <RangeField
+        label="運用年数を調整"
+        min={Number(input.months) ? 0 : 1}
+        max={Number(input.months) ? 99 : 100}
+        value={input.years.trim() ? Number(input.years.normalize("NFKC")) : NaN}
+        unit="年"
+        step={1}
+        onChange={(v) => update("years", String(v))}
+      />
+      {durationError ? (
+        <p id="duration-error" className="error duration-error" role="alert">
+          {durationError}
+        </p>
+      ) : null}
+
+      <YearMonthField
+        label="運用開始年月"
+        value={input.startMonth}
+        onChange={(v) => update("startMonth", v)}
+        error={errors.startMonth}
+      />
+      {endMonth && <p className="until">運用終了 {japaneseMonth(endMonth)}</p>}
+    </>
+  );
+  const timingFields = (
+    <>
+      <fieldset className="timing">
+        <legend>
+          積立・一括投資<span>の時期</span>
+        </legend>
+        <div className="segments">
+          <label>
+            <input
+              type="radio"
+              name="timing"
+              checked={input.timing === "start"}
+              onChange={() => update("timing", "start")}
+            />
+            月初
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="timing"
+              checked={input.timing === "end"}
+              onChange={() => update("timing", "end")}
+            />
+            月末
+          </label>
+        </div>
+      </fieldset>
+      <p className="hint timing-note">
+        {input.timing === "start"
+          ? "購入した月から運用します。"
+          : "購入の翌月から運用します。"}
+      </p>
+    </>
+  );
+  const nisaOptions = hasNisa && (
+    <div className="nisa-options">
+      <label className="stack nisa-option">
+        {single ? "NISA枠を超えた分" : "NISA枠を超えた分（全資産共通）"}
+        <select
+          aria-label="NISA枠を超えた分"
+          value={
+            hasRegular
+              ? mode
+              : mode === "growth"
+                ? "skip"
+                : mode === "growth-taxable"
+                  ? "taxable"
+                  : mode
+          }
+          onChange={(e) => setOverflow(e.target.value)}
+        >
+          <option value="skip">購入を見送る</option>
+          {hasRegular && (
+            <>
+              <option value="growth">成長投資枠 → 残りは見送り</option>
+              <option value="growth-taxable">
+                成長投資枠 → 残りは課税口座
+              </option>
+            </>
+          )}
+          <option value="taxable">直接、課税口座で購入</option>
+          <option value="strict">試算を止めて確認する</option>
+        </select>
+      </label>
+      {growthOverflow && autoLimitNisa && hasRegular && (
+        <p className="hint">
+          両枠の対象商品を想定し、毎年つみたて投資枠から使います。
+        </p>
+      )}
+    </div>
+  );
   return (
     <>
       <PlanManager
@@ -391,141 +550,26 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       <main className="page-width" onBlur={store.endFieldEdit}>
         <div className="workspace">
           <div className="controls" id="inputs">
-            <section className="panel conditions" aria-labelledby="conditions">
-              <div className="panel-heading">
-                <h2 id="conditions">運用条件</h2>
-                <a className="mobile-link" href="#results">
-                  <ArrowUp />
-                  試算結果
-                </a>
-              </div>
-              <YearMonthField
-                label="運用開始年月"
-                value={input.startMonth}
-                onChange={(v) => update("startMonth", v)}
-                error={errors.startMonth}
-              />
-              <fieldset className="duration">
-                <legend>運用期間</legend>
-                <div className="date-inputs">
-                  <label className="unit-input">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      aria-label="運用期間の年"
-                      value={input.years}
-                      aria-invalid={monthValid && !!durationError}
-                      aria-describedby={
-                        monthValid && durationError
-                          ? "duration-error"
-                          : undefined
-                      }
-                      onFocus={() => setEditingYears(true)}
-                      onBlur={() => setEditingYears(false)}
-                      onChange={(e) => {
-                        setEditingYears(true);
-                        update("years", e.target.value);
-                      }}
-                    />
-                    <span>年</span>
-                  </label>
-                  {fixedMonths ? (
-                    <span className="fixed-date">0か月</span>
-                  ) : (
-                    <select
-                      aria-label="運用期間の月数"
-                      value={monthValid ? extraMonths : ""}
-                      aria-invalid={!monthValid}
-                      onChange={(e) => update("months", e.target.value)}
-                    >
-                      {!monthValid && (
-                        <option value="" disabled>
-                          月数
-                        </option>
-                      )}
-                      {Array.from({ length: 12 }, (_, m) => (
-                        <option key={m} value={m}>
-                          {m}か月
-                        </option>
-                      ))}
-                    </select>
-                  )}
+            {!single && (
+              <section
+                className="panel conditions"
+                aria-labelledby="conditions"
+              >
+                <div className="panel-heading">
+                  <h2 id="conditions">共通の運用条件</h2>
+                  {backToResults}
                 </div>
-              </fieldset>
-              <RangeField
-                label="運用年数を調整"
-                min={Number(input.months) ? 0 : 1}
-                max={Number(input.months) ? 99 : 100}
-                value={
-                  input.years.trim()
-                    ? Number(input.years.normalize("NFKC"))
-                    : NaN
-                }
-                unit="年"
-                step={1}
-                onChange={(v) => update("years", String(v))}
-              />
-              {durationError ? (
-                <p
-                  id="duration-error"
-                  className="error duration-error"
-                  role="alert"
-                >
-                  {durationError}
-                </p>
-              ) : (
-                endMonth && (
-                  <p className="until">運用終了 {japaneseMonth(endMonth)}</p>
-                )
-              )}
-              <fieldset className="timing">
-                <legend>
-                  積立・一括投資<span>の時期</span>
-                </legend>
-                <div className="segments">
-                  <label>
-                    <input
-                      type="radio"
-                      name="timing"
-                      checked={input.timing === "start"}
-                      onChange={() => update("timing", "start")}
-                    />
-                    月初
-                  </label>
-                  <label>
-                    <input
-                      type="radio"
-                      name="timing"
-                      checked={input.timing === "end"}
-                      onChange={() => update("timing", "end")}
-                    />
-                    月末
-                  </label>
-                </div>
-              </fieldset>
-              <p className="hint timing-note">
-                {input.timing === "start"
-                  ? "購入した月から運用します。"
-                  : "購入の翌月から運用します。"}
-              </p>
-            </section>
+                {periodFields}
+                {timingFields}
+              </section>
+            )}
             <section className="panel assets" aria-labelledby="assets-heading">
               <div className="panel-heading">
-                <h2 id="assets-heading">資産の設定</h2>
-                <button
-                  className="text-button"
-                  type="button"
-                  onClick={addAsset}
-                >
-                  <Plus />
-                  資産を追加
-                </button>
+                <h2 id="assets-heading">
+                  {single ? "積立の設定" : "資産の設定"}
+                </h2>
+                {single ? backToResults : addButton}
               </div>
-              {firstStep && (
-                <p className="hint start-hint">
-                  まずは毎月の積立額と想定年利を入力してください。
-                </p>
-              )}
               {assets.map((asset, index) => (
                 <EditorRow
                   key={asset.id}
@@ -554,6 +598,9 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                 >
                   <AssetEditor
                     asset={asset}
+                    periodFields={single ? periodFields : undefined}
+                    timingFields={single ? timingFields : undefined}
+                    nisaOptions={single ? nisaOptions : undefined}
                     assets={availableAssets}
                     index={index}
                     startMonth={input.startMonth}
@@ -587,30 +634,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
 
               {hasNisa && (
                 <>
-                  <label className="stack nisa-option">
-                    NISA枠を超えた分
-                    <select
-                      value={mode === "growth" && !hasRegular ? "skip" : mode}
-                      onChange={(e) => setOverflow(e.target.value)}
-                    >
-                      <option value="skip">購入を見送る</option>
-                      {hasRegular && (
-                        <option value="growth">成長投資枠で購入する</option>
-                      )}
-                      <option value="taxable">課税口座で購入する</option>
-                      <option value="strict">試算を止めて確認する</option>
-                    </select>
-                  </label>
-                  {mode === "growth" && hasRegular && (
-                    <p className="hint">
-                      両方の枠で買える商品を想定し、つみたて投資枠を優先します。両枠を超えた分は見送ります。
-                    </p>
-                  )}
-                  {mode === "taxable" && (
-                    <p className="hint">
-                      同じ年利で別の課税口座に積み立てます。取り崩しは「枠超過分」を指定できます。
-                    </p>
-                  )}
+                  {!single && nisaOptions}
                   <NisaOpeningEditor
                     january={input.startMonth.endsWith("-01")}
                     value={nisaOpening}
@@ -620,6 +644,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                   />
                 </>
               )}
+              {single && <div className="add-another">{addButton}</div>}
             </section>
             <WithdrawalEditor
               assets={availableAssets}

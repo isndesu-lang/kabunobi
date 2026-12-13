@@ -71,36 +71,49 @@ interface NisaOptions {
 
 export function overflowMode(options: NisaOptions) {
   if (!options.autoLimitNisa) return "strict";
-  if (options.growthOverflow) return "growth";
+  if (options.growthOverflow)
+    return options.taxableOverflow ? "growth-taxable" : "growth";
   return options.taxableOverflow ? "taxable" : "skip";
 }
 
 type OverflowMode = ReturnType<typeof overflowMode>;
-const overflowId = (id: string, mode: "growth" | "taxable") =>
+type Destination = "growth" | "taxable";
+function destinations(
+  mode: OverflowMode,
+  bucket: ReturnType<typeof nisaBucket>,
+): Destination[] {
+  if (!bucket) return [];
+  const targets: Destination[] = [];
+  if (bucket === "regular" && (mode === "growth" || mode === "growth-taxable"))
+    targets.push("growth");
+  if (mode === "taxable" || mode === "growth-taxable") targets.push("taxable");
+  return targets;
+}
+const overflowId = (id: string, mode: Destination) =>
   (mode === "growth" ? "nisa-growth:" : "nisa-overflow:") + id;
 
 // 保存するのは方針だけ。振り分け先は元の資産と同じ年利で、取得額と売却は別管理。
 export function withOverflowAccounts(
   assets: readonly Asset[],
   mode: OverflowMode,
+  included?: readonly { id: string }[],
 ) {
-  if (mode !== "taxable" && mode !== "growth") return assets;
-  const growth = mode === "growth";
-  const extra = assets
-    .filter((a) =>
-      growth ? nisaBucket(a.account) === "regular" : nisaBucket(a.account),
-    )
-    .map((a): Asset => ({
-      id: overflowId(a.id, mode),
-      name: a.name + (growth ? "・成長枠分" : "・枠超過分"),
-      account: growth ? "NISA成長投資枠" : "課税口座",
+  if (mode === "skip" || mode === "strict") return assets;
+  const extra = assets.flatMap((a) =>
+    destinations(mode, nisaBucket(a.account)).map((target): Asset => ({
+      id: overflowId(a.id, target),
+      name: a.name + (target === "growth" ? "・成長枠分" : "・枠超過分"),
+      account: target === "growth" ? "NISA成長投資枠" : "課税口座",
       initialYen: "0",
       monthlyYen: "0",
       annualPercent: a.annualPercent,
       events: a.events.filter((e) => e.kind === "rate"),
       fundingCashId: a.fundingCashId,
-    }));
-  return [...assets, ...extra];
+    })),
+  );
+  if (!included) return [...assets, ...extra];
+  const visible = new Set(included.map((a) => a.id));
+  return [...assets, ...extra.filter((a) => visible.has(a.id))];
 }
 
 type SharedErrors = Pick<BasicPlanErrors, "duration" | "startMonth">;
@@ -274,26 +287,29 @@ function fundPurchases(
           };
         amount = purchase.amount;
         if (purchase.skipped.gt(0)) {
-          if (
-            mode === "taxable" ||
-            (mode === "growth" && p.bucket === "regular")
-          ) {
-            const extra = byId.get(overflowId(p.id, mode))!;
-            redirected = purchase.skipped;
-            if (mode === "growth") {
+          let remaining = purchase.skipped;
+          const allocations = { growth: zero, taxable: zero };
+          for (const target of destinations(mode, p.bucket)) {
+            if (remaining.isZero()) break;
+            const extra = byId.get(overflowId(p.id, target))!;
+            let allocated = remaining;
+            if (target === "growth") {
               // 同じ台帳を使い、他の資産で使用済みの年間枠・総枠も差し引く。
-              const growth = ledger.purchase("growth", redirected, true);
+              const growth = ledger.purchase("growth", remaining, true);
               if (!growth.ok) return growth;
-              redirected = growth.amount;
+              allocated = growth.amount;
             }
-            extra.flows[kind] = redirected;
-            if (source && redirected.gt(0))
+            allocations[target] = allocated;
+            remaining = remaining.minus(allocated);
+            redirected = redirected.plus(allocated);
+            extra.flows[kind] = allocated;
+            if (source && allocated.gt(0))
               log.push({
                 yearMonth,
                 source: source.id,
                 asset: extra.id,
                 kind,
-                amount: redirected,
+                amount: allocated,
                 shortage: zero,
               });
           }
@@ -302,9 +318,8 @@ function fundPurchases(
             asset: p.id,
             kind,
             amount,
-            skipped: purchase.skipped.minus(redirected),
-            growth: mode === "growth" ? redirected : zero,
-            taxable: mode === "taxable" ? redirected : zero,
+            skipped: remaining,
+            ...allocations,
             reason: purchase.reason,
           });
         }
@@ -554,6 +569,19 @@ export function calculatePortfolio(
     if (withNisa) nisa.push({ yearMonth, ...ledger.remaining() });
   }
   const last = rows[rows.length - 1]!;
+  // 振り分けがない口座は表示しない。既に売却元・補充元に指定した口座は残す。
+  const referenced = new Set([
+    ...(options.withdrawals ?? []).flatMap((r) =>
+      r.sources.map((s) => s.assetId),
+    ),
+    ...cashReserves.flatMap((p) => p.asset.refillFrom ?? []),
+  ]);
+  const visible = positions.filter(
+    (p, i) =>
+      i < inputs.length ||
+      referenced.has(p.id) ||
+      p.rows.some((row) => row.contribution.gt(0) || row.lumpSum.gt(0)),
+  );
   return {
     ok: true,
     ...last,
@@ -570,7 +598,7 @@ export function calculatePortfolio(
     gain: last.balance.plus(last.spent).plus(last.tax).minus(last.principal),
     // 全売却の手取りには既納税額も残りの売却税も反映済み。外へ出た手取りだけを足し戻す。
     gainAfterSale: last.afterTax.plus(last.spent).minus(last.principal),
-    assets: positions.map((p) => {
+    assets: visible.map((p) => {
       const row = p.rows[p.rows.length - 1]!;
       return {
         ...row,
