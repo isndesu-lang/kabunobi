@@ -1,0 +1,417 @@
+import { useState } from "react";
+import { Plus, Trash2, X } from "lucide-react";
+import YearMonthField from "./YearMonthField";
+import { AmountField } from "./InputFields";
+import { isTaxable, type Asset } from "./engine/portfolio";
+import type { Withdrawal, WithdrawalSource } from "./engine/withdrawals";
+
+export function SourceEditor({
+  assets,
+  label = "補充元",
+  sources,
+  weighted,
+  onChange,
+}: {
+  assets: readonly Asset[];
+  label?: string;
+  sources: WithdrawalSource[];
+  weighted: boolean;
+  onChange: (v: WithdrawalSource[]) => void;
+}) {
+  const next = assets.find((a) => !sources.some((s) => s.assetId === a.id));
+  function edit(i: number, patch: Partial<WithdrawalSource>) {
+    onChange(sources.map((s, j) => (i === j ? { ...s, ...patch } : s)));
+  }
+  return (
+    <div className="source-list">
+      {sources.map((s, i) => {
+        const available = assets.filter(
+          (a) => !sources.some((other, j) => i !== j && other.assetId === a.id),
+        );
+        const selected = available.find((a) => a.id === s.assetId);
+        const caption = label + (sources.length > 1 ? i + 1 : "");
+        return (
+          <div className="source-row" key={i}>
+            {available.length === 1 && selected ? (
+              <div className="fixed-source">
+                <span>{caption}</span>
+                <strong>
+                  {selected.name}（{selected.account}）
+                </strong>
+              </div>
+            ) : available.length === 0 ? (
+              <span>対象資産がありません。</span>
+            ) : (
+              <label>
+                {caption}
+                <select
+                  value={s.assetId}
+                  onChange={(e) => edit(i, { assetId: e.target.value })}
+                >
+                  {!selected && (
+                    <option value={s.assetId} disabled>
+                      資産を選び直してください
+                    </option>
+                  )}
+                  {available.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}（{a.account}）
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {weighted && (
+              <label>
+                割合{i + 1}（%）
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={s.weight}
+                  onChange={(e) => edit(i, { weight: e.target.value })}
+                />
+              </label>
+            )}
+            {!weighted && i > 0 && (
+              <button
+                type="button"
+                className="secondary"
+                aria-label={`原資${i + 1}の順位を上げる`}
+                onClick={() => {
+                  const reordered = [...sources];
+                  [reordered[i - 1], reordered[i]] = [
+                    reordered[i]!,
+                    reordered[i - 1]!,
+                  ];
+                  onChange(reordered);
+                }}
+              >
+                上へ
+              </button>
+            )}
+            {(sources.length > 1 || label === "補充元") && (
+              <button
+                type="button"
+                className="secondary"
+                aria-label={`原資${i + 1}を外す`}
+                onClick={() => onChange(sources.filter((_, j) => i !== j))}
+              >
+                外す
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {next && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() =>
+            onChange([
+              ...sources,
+              { assetId: next.id, weight: sources.length ? "" : "100" },
+            ])
+          }
+        >
+          <Plus />
+          {label}を追加
+        </button>
+      )}
+    </div>
+  );
+}
+
+const methods = [
+  { kind: "monthly", text: "毎月定額" },
+  { kind: "rate", text: "毎月定率" },
+  { kind: "once", text: "一括" },
+] as const;
+
+type Kind = Withdrawal["kind"];
+
+function Methods({
+  value,
+  choose,
+  allowNone,
+}: {
+  value?: Kind;
+  choose: (kind?: Kind) => void;
+  allowNone: boolean;
+}) {
+  return (
+    <div className="segments methods" role="group" aria-label="取り崩し方法">
+      {allowNone && (
+        <button
+          type="button"
+          aria-pressed={value === undefined}
+          onClick={() => choose()}
+        >
+          なし
+        </button>
+      )}
+      {methods.map((m) => (
+        <button
+          type="button"
+          key={m.kind}
+          aria-pressed={value === m.kind}
+          onClick={() => choose(m.kind)}
+        >
+          {m.text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function WithdrawalEditor({
+  assets,
+  rules,
+  startMonth,
+  endMonth,
+  error,
+  onChange,
+}: {
+  assets: readonly Asset[];
+  rules: Withdrawal[];
+  startMonth: string;
+  endMonth?: string;
+  error?: { id: string; reason: string; amount: boolean };
+  onChange: (v: Withdrawal[]) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const cash = assets.filter((a) => a.account === "現金");
+  function create(kind?: Kind) {
+    if (!kind) return;
+    onChange([
+      ...rules,
+      {
+        id: crypto.randomUUID(),
+        kind,
+        startMonth,
+        endMonth: "",
+        value: "",
+        unit: "gross",
+        allocation: "priority",
+        sources: [{ assetId: assets[0]!.id, weight: "100" }],
+        destination: "",
+      },
+    ]);
+    setAdding(false);
+  }
+  function edit(id: string, patch: Partial<Withdrawal>) {
+    onChange(rules.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  }
+  function remove(rule: Withdrawal) {
+    if (!rule.value || window.confirm("この取り崩し設定を削除しますか？")) {
+      onChange(rules.filter((r) => r.id !== rule.id));
+      setAdding(false);
+    }
+  }
+  return (
+    <section className="panel withdrawals" aria-labelledby="withdrawals">
+      <div className="panel-heading">
+        <h2 id="withdrawals">取り崩し</h2>
+      </div>
+      {!rules.length && <Methods allowNone choose={create} />}
+      {rules.map((r, i) => {
+        const once = r.kind === "once";
+        const rate = r.kind === "rate";
+        const multiple = r.sources.length > 1;
+        const destinations = cash.filter(
+          (a) => !r.sources.some((s) => s.assetId === a.id),
+        );
+        const canTax = r.sources.some((s) => {
+          const a = assets.find((a) => a.id === s.assetId);
+          return a && isTaxable(a.account);
+        });
+        return (
+          <fieldset className="withdrawal" key={r.id}>
+            <legend className={rules.length === 1 ? "sr-only" : undefined}>
+              取り崩し{i + 1}
+            </legend>
+            <Methods
+              value={r.kind}
+              allowNone={rules.length === 1}
+              choose={(kind) => {
+                if (!kind) {
+                  remove(r);
+                  return;
+                }
+                if (kind !== r.kind)
+                  edit(r.id, {
+                    kind,
+                    value: kind === "rate" || rate ? "" : r.value,
+                  });
+              }}
+            />
+            <div className="fields stack-fields">
+              <AmountField
+                key={r.kind}
+                error={
+                  error?.id === r.id && error.amount ? error.reason : undefined
+                }
+                label={rate ? "年間取り崩し率" : "取り崩し額"}
+                unit={rate ? "%" : "円"}
+                value={r.value}
+                placeholder={rate ? "例 4" : "例 50,000"}
+                onChange={(value) => edit(r.id, { value })}
+              />
+              {rate && (
+                <p className="hint">
+                  取り崩す直前の残高に年率を掛け、12で割った金額を毎月計算します。
+                </p>
+              )}
+              <YearMonthField
+                label={once ? "実行年月" : "開始年月"}
+                value={r.startMonth}
+                min={startMonth}
+                max={endMonth}
+                onChange={(month) => edit(r.id, { startMonth: month })}
+              />
+              {!once && (r.startMonth !== endMonth || r.endMonth !== "") && (
+                <>
+                  <label className="check-line">
+                    <input
+                      type="checkbox"
+                      checked={!r.endMonth}
+                      onChange={(e) =>
+                        edit(r.id, {
+                          endMonth: e.target.checked
+                            ? ""
+                            : endMonth || r.startMonth,
+                        })
+                      }
+                    />
+                    運用終了まで毎月続ける
+                  </label>
+                  {r.endMonth && (
+                    <YearMonthField
+                      label="終了年月"
+                      value={r.endMonth}
+                      min={r.startMonth}
+                      max={endMonth}
+                      onChange={(endMonth) => edit(r.id, { endMonth })}
+                    />
+                  )}
+                </>
+              )}
+              <SourceEditor
+                label="取り崩す資産"
+                assets={assets.filter((a) => a.id !== r.destination)}
+                sources={r.sources}
+                weighted={r.allocation === "weighted"}
+                onChange={(sources) =>
+                  edit(
+                    r.id,
+                    sources.length === 1
+                      ? { sources, allocation: "priority" }
+                      : { sources },
+                  )
+                }
+              />
+              {(multiple || r.allocation === "weighted") && (
+                <label>
+                  売却する順番・割合
+                  <select
+                    value={r.allocation}
+                    onChange={(e) =>
+                      edit(r.id, {
+                        allocation: e.target.value as Withdrawal["allocation"],
+                      })
+                    }
+                  >
+                    <option value="priority">上から優先順</option>
+                    <option value="weighted">割合で指定</option>
+                  </select>
+                </label>
+              )}
+              {canTax && (
+                <label>
+                  指定する金額の基準
+                  <select
+                    value={r.unit}
+                    onChange={(e) =>
+                      edit(r.id, { unit: e.target.value as Withdrawal["unit"] })
+                    }
+                  >
+                    <option value="gross">売却額（税引前）</option>
+                    <option value="net">手取り額（税引後）</option>
+                  </select>
+                </label>
+              )}
+              {(destinations.length > 0 || r.destination !== "") && (
+                <label>
+                  売却代金の使い道
+                  <select
+                    value={r.destination}
+                    onChange={(e) =>
+                      edit(r.id, { destination: e.target.value })
+                    }
+                  >
+                    <option value="">生活費などに使う</option>
+                    {r.destination &&
+                      !destinations.some((a) => a.id === r.destination) && (
+                        <option value={r.destination} disabled>
+                          移動先を選び直してください
+                        </option>
+                      )}
+                    {destinations.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}に移す（現金）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {error?.id === r.id && !error.amount && (
+                <p role="alert" className="error">
+                  {error.reason}
+                </p>
+              )}
+              {rules.length > 1 && (
+                <button
+                  type="button"
+                  className="remove-event"
+                  onClick={() => remove(r)}
+                >
+                  <Trash2 />
+                  この取り崩しを削除
+                </button>
+              )}
+            </div>
+          </fieldset>
+        );
+      })}
+      {rules.length > 0 &&
+        (adding ? (
+          <div className="next-rule">
+            <div className="panel-heading">
+              <h3>追加する方法を選択</h3>
+              <button
+                className="icon-button plain"
+                aria-label="追加をキャンセル"
+                onClick={() => setAdding(false)}
+              >
+                <X />
+              </button>
+            </div>
+            <Methods choose={create} allowNone={false} />
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="add-event"
+            onClick={() => setAdding(true)}
+          >
+            <Plus />
+            別の取り崩し設定を追加
+          </button>
+        ))}
+      {rules.length > 1 && (
+        <p className="hint">
+          一括を先に、毎月の設定は登録順に実行します。期間が重なる月には両方の設定が適用されます。
+        </p>
+      )}
+    </section>
+  );
+}

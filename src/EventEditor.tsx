@@ -1,0 +1,152 @@
+import { CalendarDays, Plus, Trash2 } from "lucide-react";
+import { AmountField } from "./InputFields";
+import YearMonthField from "./YearMonthField";
+import type { EventError, EventKind, PlanEvent } from "./engine/planEvents";
+
+const labels: Record<EventKind, string> = {
+  rate: "年利を変更",
+  contribution: "積立額を変更",
+  pause: "積立を停止",
+  resume: "積立を再開",
+  lumpSum: "一括投資",
+  minimum: "現金最低額を変更",
+};
+
+const valueLabels = {
+  rate: "変更後の年利",
+  contribution: "変更後の積立額",
+  resume: "再開する積立額",
+  lumpSum: "一括投資額",
+  minimum: "変更後の現金最低額",
+};
+
+interface Props {
+  cash?: boolean;
+  events: readonly PlanEvent[];
+  errors?: readonly EventError[];
+  startMonth: string;
+  endMonth?: string;
+  onChange: (events: PlanEvent[]) => void;
+}
+
+export default function EventEditor({
+  cash,
+  events,
+  errors,
+  startMonth,
+  endMonth,
+  onChange,
+}: Props) {
+  function addEvent() {
+    const id = crypto.randomUUID();
+    onChange([
+      ...events,
+      { id, month: startMonth, kind: "contribution", value: "" },
+    ]);
+  }
+
+  function edit(id: string, patch: Partial<Omit<PlanEvent, "id">>) {
+    onChange(
+      events.map((event) => (event.id === id ? { ...event, ...patch } : event)),
+    );
+  }
+
+  const firstError = errors?.find((e) => e.kind || e.month || e.value);
+  return (
+    <details className="asset-events">
+      <summary>
+        <CalendarDays />
+        条件変更・一括投資
+        {events.length > 0 && <span className="count">{events.length}件</span>}
+        {firstError && (
+          <span className="collapsed-error error">
+            {firstError.kind || firstError.month || firstError.value}
+          </span>
+        )}
+      </summary>
+      <p className="hint intro">
+        {cash
+          ? "現金の最低額や積立は指定月から変更できます。"
+          : "年利と積立額は変更月から適用し、一括投資は指定月だけ加算します。"}
+      </p>
+      {events.map((event, index) => {
+        const error = errors?.[index];
+        const { id } = event;
+        return (
+          <fieldset className="plan-event" key={id}>
+            <legend>予定{index + 1}</legend>
+            <div className="event-fields">
+              <div className="field">
+                <label htmlFor={`${id}-kind`}>内容</label>
+                <select
+                  id={`${id}-kind`}
+                  value={event.kind}
+                  autoFocus
+                  aria-invalid={Boolean(error?.kind)}
+                  aria-describedby={
+                    error?.kind ? `${id}-kind-error` : undefined
+                  }
+                  onChange={(e) =>
+                    edit(id, { kind: e.target.value as EventKind, value: "" })
+                  }
+                >
+                  {Object.entries(labels)
+                    .filter(
+                      ([kind]) =>
+                        (kind !== "minimum" || cash || event.kind === kind) &&
+                        (kind !== "rate" || !cash || event.kind === kind),
+                    )
+                    .map(([kind, label]) => (
+                      <option key={kind} value={kind}>
+                        {label}
+                      </option>
+                    ))}
+                </select>
+                {error?.kind && (
+                  <p className="error" id={`${id}-kind-error`}>
+                    {error.kind}
+                  </p>
+                )}
+              </div>
+              <YearMonthField
+                label="適用年月"
+                value={event.month}
+                min={startMonth}
+                max={endMonth}
+                error={error?.month}
+                onChange={(month) => edit(id, { month })}
+              />
+              {event.kind === "pause" ? (
+                <p className="hint pause">指定月から積立額は0円になります。</p>
+              ) : (
+                <AmountField
+                  key={event.kind}
+                  label={valueLabels[event.kind]}
+                  value={event.value}
+                  annualRate={event.kind === "rate"}
+                  unit={event.kind === "rate" ? "%" : "円"}
+                  error={error?.value}
+                  placeholder="入力"
+                  onChange={(value) => edit(id, { value })}
+                />
+              )}
+            </div>
+            <button
+              className="remove-event"
+              type="button"
+              aria-label={`予定${index + 1}を削除`}
+              onClick={() => onChange(events.filter((item) => item.id !== id))}
+            >
+              <Trash2 />
+              削除
+            </button>
+          </fieldset>
+        );
+      })}
+      <button type="button" className="add-event" onClick={addEvent}>
+        <Plus />
+        予定を追加
+      </button>
+    </details>
+  );
+}

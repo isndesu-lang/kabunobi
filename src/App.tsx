@@ -1,0 +1,561 @@
+import { useEffect, useMemo, useState } from "react";
+import type { Decimal } from "decimal.js";
+import AssetEditor from "./AssetEditor";
+import NisaOpeningEditor from "./NisaOpeningEditor";
+import WithdrawalEditor from "./WithdrawalEditor";
+import SettlementDetails, { PolicyDetails } from "./SettlementDetails";
+import ProjectionChart, { Allocation, GoalCard } from "./ProjectionChart";
+import { nisaBucket } from "./engine/nisa";
+import { newAsset } from "./plans";
+import { usePlanLibrary } from "./usePlanLibrary";
+import PlanManager from "./PlanManager";
+import PrintReport from "./PrintReport";
+import { Summary, Breakdown } from "./ResultSummary";
+import { buildTrend } from "./trend";
+import { formatRate, yen } from "./settlementDisplay";
+import {
+  calculatePortfolio,
+  type Asset,
+  type Period,
+  type TotalRow,
+} from "./engine/portfolio";
+import {
+  lastCalendarMonth,
+  readPeriod,
+  toYearMonth,
+} from "./engine/planInputs";
+
+import { ArrowDown, ArrowUp, Plus } from "lucide-react";
+import YearMonthField, { japaneseMonth } from "./YearMonthField";
+import { RangeField } from "./InputFields";
+import type { Projection } from "./engine/results";
+
+type MonthlyDisplay = {
+  open: boolean;
+  year: number;
+  view: "balance" | "cost" | "payments";
+};
+
+function MonthlyTable({
+  rows,
+  display,
+  onDisplay,
+}: {
+  rows: (TotalRow & { annualPercent?: Decimal })[];
+  display: MonthlyDisplay;
+  onDisplay: (patch: Partial<MonthlyDisplay>) => void;
+}) {
+  const withRate = rows[0]?.annualPercent !== undefined;
+  const { view, year: selectedYear, open } = display;
+  const views = [
+    ["balance", "評価額"],
+    ["cost", "元本・税額"],
+    ["payments", withRate ? "入金・年利" : "入金"],
+  ] as const;
+  const yearCount = Math.ceil(rows.length / 12);
+  const year = Math.min(selectedYear, yearCount);
+  const visible = rows.slice((year - 1) * 12, year * 12);
+  return (
+    <details
+      className="monthly-disclosure"
+      open={open}
+      onToggle={(event) => {
+        const next = event.currentTarget.open;
+        if (next !== open) onDisplay({ open: next });
+      }}
+    >
+      <summary>月ごとの明細を見る</summary>
+      <div className="monthly-options">
+        {yearCount > 1 && (
+          <label className="year-select">
+            表示する年
+            <select
+              value={year}
+              onChange={(event) =>
+                onDisplay({ year: Number(event.target.value) })
+              }
+            >
+              {Array.from({ length: yearCount }, (_, index) => (
+                <option key={index} value={index + 1}>
+                  {index + 1}年目
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <div
+          className="segments monthly-switch"
+          role="group"
+          aria-label="明細の表示項目"
+        >
+          {views.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={view === key}
+              onClick={() => onDisplay({ view: key })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div
+        className="monthly-table"
+        role="region"
+        aria-label="月次明細"
+        data-view={view}
+      >
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">年月</th>
+              {withRate && (
+                <th scope="col" className="payments">
+                  年利
+                </th>
+              )}
+              <th scope="col" className="payments">
+                積立額
+              </th>
+              <th scope="col" className="payments">
+                一括投資
+              </th>
+              <th scope="col" className="cost">
+                投資元本
+              </th>
+              <th scope="col" className="balance">
+                月末評価額<small>税引前</small>
+              </th>
+              <th scope="col" className="balance">
+                月末評価額<small>税引後</small>
+              </th>
+              <th scope="col" className="cost">
+                累計納税額
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((row) => (
+              <tr key={row.yearMonth}>
+                <th scope="row">
+                  <time dateTime={row.yearMonth}>{row.yearMonth}</time>
+                </th>
+                {withRate && (
+                  <td className="payments">
+                    {row.annualPercent && formatRate(row.annualPercent)}%
+                  </td>
+                )}
+                <td className="payments">{yen(row.contribution)}</td>
+                <td className="payments">{yen(row.lumpSum)}</td>
+                <td className="cost">{yen(row.principal)}</td>
+                <td className="balance">{yen(row.balance)}</td>
+                <td className="balance">{yen(row.afterTax)}</td>
+                <td className="cost">{yen(row.tax)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+function BalanceDetails({ result }: { result: Projection }) {
+  return (
+    <section className="panel reporting">
+      <Breakdown result={result} />
+      <details>
+        <summary>資産別の内訳</summary>
+        <div
+          className="table-scroll"
+          tabIndex={0}
+          role="region"
+          aria-label="資産別内訳"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">資産名・口座</th>
+                <th scope="col">保有分の取得額</th>
+                <th scope="col">評価額（税引前）</th>
+                <th scope="col">評価額（税引後）</th>
+                <th scope="col">含み損益</th>
+                <th scope="col">累計実現損益</th>
+                <th scope="col">投資元本</th>
+                <th scope="col">運用損益（税引前）</th>
+                <th scope="col">累計納税額</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.assets.map((asset, index) => (
+                <tr key={asset.id}>
+                  <th scope="row">
+                    {asset.name}
+                    <small>
+                      資産{index + 1}・{asset.account}
+                    </small>
+                  </th>
+                  <td>{yen(asset.basis)}</td>
+                  <td>{yen(asset.balance)}</td>
+                  <td>{yen(asset.afterTax)}</td>
+                  <td>{yen(asset.balance.minus(asset.basis))}</td>
+                  <td>{yen(asset.realized)}</td>
+                  <td>{yen(asset.principal)}</td>
+                  <td>{yen(asset.gain)}</td>
+                  <td>{yen(asset.tax)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <p className="hint">
+          {result.tax.gt(0) && result.balance.gt(result.afterTax) && (
+            <>
+              納税済みの分だけを引いた運用損益は
+              {yen(result.gain.minus(result.tax))}です。
+            </>
+          )}
+          総額は合計後に四捨五入しています。
+        </p>
+      </details>
+    </section>
+  );
+}
+
+function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
+  const { period: input, assets, goal, withdrawals, nisaOpening } = store.plan;
+  function setAssets(f: (previous: Asset[]) => Asset[]) {
+    store.edit((p) => ({ ...p, assets: f(p.assets) }));
+  }
+  const [detailId, setDetailId] = useState("");
+  const [net, setNet] = useState(false);
+  // 入力中に試算が一時的に非表示になっても、見ていた明細に戻す。
+  const [monthly, setMonthly] = useState<MonthlyDisplay>({
+    open: false,
+    year: 1,
+    view: "balance",
+  });
+  const hasNisa = assets.some((a) => nisaBucket(a.account));
+  const result = useMemo(
+    () =>
+      calculatePortfolio(input, assets, {
+        withdrawals,
+        nisaOpening: hasNisa ? nisaOpening : undefined,
+      }),
+    [input, assets, withdrawals, hasNisa, nisaOpening],
+  );
+  const errors = result.ok ? {} : result.shared;
+  const [editingYears, setEditingYears] = useState(false);
+  useEffect(() => {
+    if (!editingYears || input.years.trim()) return;
+    const timer = window.setTimeout(() => setEditingYears(false), 800);
+    return () => window.clearTimeout(timer);
+  }, [editingYears, input.years]);
+  const durationError =
+    editingYears && !input.years.trim() ? undefined : errors.duration;
+  const extraMonths = Number(input.months.normalize("NFKC"));
+  const monthValid =
+    /^\d+$/.test(input.months.normalize("NFKC").trim()) && extraMonths <= 11;
+  const fixedMonths =
+    Number(input.years.normalize("NFKC")) === 100 &&
+    monthValid &&
+    extraMonths === 0;
+  const trend = useMemo(
+    () => (result.ok ? buildTrend(result, detailId, net) : null),
+    [result, detailId, net],
+  );
+  const { end } = readPeriod(input.startMonth, input.years, input.months);
+  const endMonth =
+    end !== null && end <= lastCalendarMonth ? toYearMonth(end) : undefined;
+  function update<K extends keyof Period>(key: K, value: Period[K]) {
+    store.edit((p) => ({ ...p, period: { ...p.period, [key]: value } }));
+  }
+
+  function addAsset() {
+    const asset = newAsset(assets.length + 1);
+    setAssets((previous) => [...previous, asset]);
+    requestAnimationFrame(() =>
+      document.getElementById(asset.id + "-name")?.focus(),
+    );
+  }
+  return (
+    <>
+      <PlanManager store={store} result={result.ok ? result : undefined} />
+      <main className="page-width">
+        <div className="workspace">
+          <div className="controls" id="inputs">
+            <section className="panel conditions" aria-labelledby="conditions">
+              <div className="panel-heading">
+                <h2 id="conditions">運用条件</h2>
+                <a className="mobile-link" href="#results">
+                  <ArrowUp />
+                  試算結果
+                </a>
+              </div>
+              <YearMonthField
+                label="運用開始年月"
+                value={input.startMonth}
+                onChange={(v) => update("startMonth", v)}
+                error={errors.startMonth}
+              />
+              <fieldset className="duration">
+                <legend>運用期間</legend>
+                <div className="date-inputs">
+                  <label className="unit-input">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      aria-label="運用期間の年"
+                      value={input.years}
+                      aria-invalid={monthValid && !!durationError}
+                      aria-describedby={
+                        monthValid && durationError
+                          ? "duration-error"
+                          : undefined
+                      }
+                      onFocus={() => setEditingYears(true)}
+                      onBlur={() => setEditingYears(false)}
+                      onChange={(e) => {
+                        setEditingYears(true);
+                        update("years", e.target.value);
+                      }}
+                    />
+                    <span>年</span>
+                  </label>
+                  {fixedMonths ? (
+                    <span className="fixed-date">0か月</span>
+                  ) : (
+                    <select
+                      aria-label="運用期間の月数"
+                      value={monthValid ? extraMonths : ""}
+                      aria-invalid={!monthValid}
+                      onChange={(e) => update("months", e.target.value)}
+                    >
+                      {!monthValid && (
+                        <option value="" disabled>
+                          月数
+                        </option>
+                      )}
+                      {Array.from({ length: 12 }, (_, m) => (
+                        <option key={m} value={m}>
+                          {m}か月
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </fieldset>
+              <RangeField
+                label="運用年数を調整"
+                min={Number(input.months) ? 0 : 1}
+                max={Number(input.months) ? 99 : 100}
+                value={
+                  input.years.trim()
+                    ? Number(input.years.normalize("NFKC"))
+                    : NaN
+                }
+                unit="年"
+                step={1}
+                onChange={(v) => update("years", String(v))}
+              />
+              {durationError ? (
+                <p
+                  id="duration-error"
+                  className="error duration-error"
+                  role="alert"
+                >
+                  {durationError}
+                </p>
+              ) : (
+                endMonth && (
+                  <p className="until">運用終了 {japaneseMonth(endMonth)}</p>
+                )
+              )}
+              <fieldset className="timing">
+                <legend>積立・一括投資の時期</legend>
+                <div className="segments">
+                  <label>
+                    <input
+                      type="radio"
+                      name="timing"
+                      checked={input.timing === "start"}
+                      onChange={() => update("timing", "start")}
+                    />
+                    月初
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="timing"
+                      checked={input.timing === "end"}
+                      onChange={() => update("timing", "end")}
+                    />
+                    月末
+                  </label>
+                </div>
+              </fieldset>
+            </section>
+            <section className="panel assets" aria-labelledby="assets-heading">
+              <div className="panel-heading">
+                <h2 id="assets-heading">資産の設定</h2>
+                <button
+                  className="text-button"
+                  type="button"
+                  onClick={addAsset}
+                >
+                  <Plus />
+                  資産を追加
+                </button>
+              </div>
+              {assets.map((asset, index) => (
+                <AssetEditor
+                  key={asset.id}
+                  asset={asset}
+                  assets={assets}
+                  index={index}
+                  startMonth={input.startMonth}
+                  endMonth={endMonth}
+                  errors={result.ok ? undefined : result.errors.get(asset.id)}
+                  onEdit={(patch) =>
+                    setAssets((previous) =>
+                      previous.map((item) =>
+                        item.id === asset.id ? { ...item, ...patch } : item,
+                      ),
+                    )
+                  }
+                  onRemove={
+                    assets.length > 1
+                      ? () => {
+                          if (
+                            window.confirm(
+                              `「${asset.name}」とその予定を削除しますか？`,
+                            )
+                          ) {
+                            setAssets((previous) =>
+                              previous.filter((item) => item.id !== asset.id),
+                            );
+                          }
+                        }
+                      : undefined
+                  }
+                />
+              ))}
+
+              {hasNisa && (
+                <NisaOpeningEditor
+                  january={input.startMonth.endsWith("-01")}
+                  value={nisaOpening}
+                  onChange={(value) =>
+                    store.edit((p) => ({ ...p, nisaOpening: value }))
+                  }
+                />
+              )}
+            </section>
+            <WithdrawalEditor
+              assets={assets}
+              rules={withdrawals}
+              error={result.ok ? undefined : result.withdrawal}
+              startMonth={input.startMonth}
+              endMonth={endMonth}
+              onChange={(value) =>
+                store.edit((p) => ({ ...p, withdrawals: value }))
+              }
+            />
+
+            <a href="#results" className="primary mobile-back">
+              <ArrowUp />
+              試算結果に戻る
+            </a>
+          </div>
+          {result.ok ? (
+            trend && (
+              <div className="results-stack">
+                <div className="overview">
+                  <Summary result={result} id="results" />
+                  <section className="panel trend" aria-label="資産推移">
+                    <ProjectionChart
+                      result={result}
+                      trend={trend}
+                      onAsset={setDetailId}
+                      onNet={setNet}
+                    />
+                    <MonthlyTable
+                      display={monthly}
+                      onDisplay={(patch) =>
+                        setMonthly((previous) => ({ ...previous, ...patch }))
+                      }
+                      rows={
+                        result.assets.length === 1
+                          ? result.assets[0]!.rows
+                          : (trend.selected?.rows ?? result.rows)
+                      }
+                    />
+                  </section>
+                  <a className="mobile-link edit-jump" href="#inputs">
+                    条件を編集
+                    <ArrowDown />
+                  </a>
+                </div>
+                <div className="report">
+                  {(result.records.length > 0 ||
+                    result.cashPurchases.length > 0 ||
+                    result.nisa.length > 0) && (
+                    <section
+                      className="panel transactions"
+                      aria-label="取引明細"
+                    >
+                      <SettlementDetails result={result} />
+                    </section>
+                  )}
+                  <div
+                    className={result.assets.length > 1 ? "pair" : "goal-only"}
+                  >
+                    {result.assets.length > 1 && <Allocation result={result} />}
+                    <GoalCard
+                      result={result}
+                      goal={goal}
+                      onGoal={(goal) => store.edit((p) => ({ ...p, goal }))}
+                    />
+                  </div>
+                  <BalanceDetails result={result} />
+                  <section className="panel references">
+                    <PolicyDetails />
+                  </section>
+                </div>
+              </div>
+            )
+          ) : (
+            <section className="invalid-result" id="results">
+              {result.errors.size === 0 &&
+              !result.withdrawal &&
+              !errors.duration &&
+              !errors.startMonth ? (
+                <p role="alert" className="error">
+                  {result.message}
+                </p>
+              ) : (
+                <div className="result-pending" aria-hidden="true">
+                  <span>試算結果</span>
+                  <strong>― 円</strong>
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+        <p className="note">
+          想定利回りに基づく試算です。将来の運用成果を保証するものではありません。
+        </p>
+      </main>
+      {result.ok && trend && (
+        <PrintReport plan={store.plan} result={result} trend={trend} />
+      )}
+    </>
+  );
+}
+
+export default function App() {
+  const store = usePlanLibrary();
+  return <Simulator key={store.plan.id} store={store} />;
+}

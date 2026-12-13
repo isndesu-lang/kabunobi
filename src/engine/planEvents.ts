@@ -1,0 +1,117 @@
+import type { Decimal } from "decimal.js";
+import { Amount } from "./monthly";
+import {
+  moneyError,
+  rateError,
+  readRate,
+  readYearMonth,
+  readYen,
+  toYearMonth,
+} from "./planInputs";
+
+export type EventKind =
+  "rate" | "contribution" | "pause" | "resume" | "lumpSum" | "minimum";
+
+export interface PlanEvent {
+  id: string;
+  month: string;
+  kind: EventKind;
+  value: string;
+}
+
+export interface EventError {
+  month?: string;
+  value?: string;
+  kind?: string;
+}
+
+interface MonthlyChanges {
+  minimum?: Decimal;
+  rate?: Decimal;
+  contribution?: Decimal;
+  lumpSum: Decimal;
+}
+
+export function prepareEvents(
+  events: readonly PlanEvent[],
+  start: number | null,
+  end: number | null,
+  cash = false,
+) {
+  const byMonth = new Map<number, MonthlyChanges>();
+  const firstChange = new Map<string, number>();
+  const errors: EventError[] = events.map(() => ({}));
+  events.forEach((event, index) => {
+    const error = errors[index]!;
+    const month = readYearMonth(event.month);
+    if (month === null) {
+      error.month = "適用年月を年と月で入力してください。";
+    } else if (
+      start !== null &&
+      end !== null &&
+      (month < start || month > end)
+    ) {
+      error.month = `運用期間（${toYearMonth(start)}〜${toYearMonth(end)}）内の年月を指定してください。`;
+    }
+
+    let amount: Decimal | null;
+    switch (event.kind) {
+      case "rate":
+        amount = readRate(event.value);
+        if (amount === null) error.value = rateError(event.value);
+        break;
+      case "pause":
+        amount = new Amount(0);
+        break;
+      case "contribution":
+      case "minimum":
+      case "resume":
+      case "lumpSum": {
+        amount = readYen(event.value);
+        if (event.kind === "minimum" && !cash)
+          error.kind = "最低保有額は現金資産に設定してください。";
+        const needsPositive =
+          event.kind === "resume" || event.kind === "lumpSum";
+        if (amount === null || (needsPositive && amount.isZero())) {
+          error.value = moneyError(event.value, needsPositive);
+        }
+        break;
+      }
+      default:
+        error.kind = "予定の種類を選択してください。";
+        return;
+    }
+
+    if (month === null || error.month) return;
+    if (event.kind !== "lumpSum") {
+      const field =
+        event.kind === "rate"
+          ? "年利"
+          : event.kind === "minimum"
+            ? "現金最低額"
+            : "積立額";
+      const key = `${month}/${field}`;
+      const first = firstChange.get(key);
+      if (first !== undefined) {
+        const message = `同じ月の${field}の変更は1件にまとめてください。`;
+        errors[first]!.kind = message;
+        error.kind = message;
+      } else {
+        firstChange.set(key, index);
+      }
+    }
+    if (amount === null || error.value || error.kind) return;
+    const changes = byMonth.get(month) ?? { lumpSum: new Amount(0) };
+    if (event.kind === "rate") changes.rate = amount;
+    else if (event.kind === "minimum") changes.minimum = amount;
+    else if (event.kind === "lumpSum")
+      changes.lumpSum = changes.lumpSum.plus(amount);
+    else changes.contribution = amount;
+    byMonth.set(month, changes);
+  });
+
+  const invalid = errors.some(
+    (error) => error.month || error.value || error.kind,
+  );
+  return { byMonth, errors: invalid ? errors : undefined };
+}

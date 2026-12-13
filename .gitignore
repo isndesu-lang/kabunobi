@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.tools/
+.npm-cache/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+*.log
+
+# 開発者個人の進行メモとローカルの設定
+/docs/decisions.md
+/docs/requirements.md
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+
+# ブラウザから書き出した計画と試算結果
+asset-plan*.json
+*.csv
+*.pdf
