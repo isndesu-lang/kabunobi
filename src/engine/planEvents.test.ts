@@ -32,6 +32,30 @@ function run(
 }
 
 describe("年月付きの投資予定", () => {
+  it("休止期間だけ積立を止め、年をまたいでも直前の月額で再開する", () => {
+    const r = run(
+      [
+        { ...event("2027-12", "pause"), endMonth: "2028-01" },
+        event("2028-01", "lumpSum", "1000"),
+        event("2027-11", "contribution", "25000"),
+      ],
+      { startMonth: "2027-11" },
+    );
+    expect(r.rows.map((row) => row.contribution.toNumber())).toEqual([
+      25000, 0, 0, 25000,
+    ]);
+    expect(r.balance.toNumber()).toBe(151000);
+  });
+  it("休止の翌月に明示した月額を優先し、最終月だけの休止もできる", () => {
+    const r = run([
+      { ...event("2027-02", "pause"), endMonth: "2027-02" },
+      event("2027-03", "resume", "20000"),
+      { ...event("2027-04", "pause"), endMonth: "2027-04" },
+    ]);
+    expect(r.rows.map((row) => row.contribution.toNumber())).toEqual([
+      10000, 0, 20000, 0,
+    ]);
+  });
   it("登録順にかかわらず、指定月から停止・再開し、一括投資を1回だけ元本に加える", () => {
     const result = run([
       event("2027-04", "resume", "20000"),
@@ -216,6 +240,31 @@ describe("年月付きの投資予定", () => {
 });
 
 describe("予定・期間の入力エラー", () => {
+  it("休止終了月が前後に外れる場合と、休止期間内の積立変更を拒否する", () => {
+    for (const endMonth of ["2027-01", "2027-05", ""]) {
+      expect(
+        calculateBasicPlan({
+          ...plan,
+          events: [{ ...event("2027-02", "pause"), endMonth }],
+        }),
+      ).toMatchObject({
+        ok: false,
+        errors: { events: [{ endMonth: expect.any(String) }] },
+      });
+    }
+    expect(
+      calculateBasicPlan({
+        ...plan,
+        events: [
+          event("2027-03", "contribution", "100"),
+          { ...event("2027-02", "pause"), endMonth: "2027-03" },
+        ],
+      }),
+    ).toMatchObject({
+      ok: false,
+      errors: { events: [{ kind: expect.stringContaining("休止期間") }, {}] },
+    });
+  });
   it.each([
     ["rate", "rate"],
     ["contribution", "pause"],

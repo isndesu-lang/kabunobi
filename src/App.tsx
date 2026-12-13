@@ -16,6 +16,7 @@ import { buildTrend } from "./trend";
 import { formatRate, yen } from "./settlementDisplay";
 import {
   calculatePortfolio,
+  overflowMode,
   withOverflowAccounts,
   type Asset,
   type Period,
@@ -244,11 +245,11 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     nisaOpening,
     autoLimitNisa,
     taxableOverflow,
+    growthOverflow,
   } = store.plan;
-  const availableAssets = withOverflowAccounts(
-    assets,
-    !!autoLimitNisa && !!taxableOverflow,
-  );
+  const mode = overflowMode(store.plan);
+  const hasRegular = assets.some((a) => nisaBucket(a.account) === "regular");
+  const availableAssets = withOverflowAccounts(assets, mode);
   function setAssets(f: (previous: Asset[]) => Asset[]) {
     store.edit((p) => ({ ...p, assets: f(p.assets) }));
   }
@@ -264,6 +265,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       ...p,
       autoLimitNisa: value !== "strict",
       taxableOverflow: value === "taxable",
+      growthOverflow: value === "growth",
     }));
   }
   // 入力中に試算が一時的に非表示になっても、見ていた明細に戻す。
@@ -279,6 +281,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
         withdrawals,
         autoLimitNisa,
         taxableOverflow,
+        growthOverflow,
         nisaOpening: hasNisa ? nisaOpening : undefined,
       }),
     [
@@ -289,6 +292,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       nisaOpening,
       autoLimitNisa,
       taxableOverflow,
+      growthOverflow,
     ],
   );
   const errors = result.ok ? {} : result.shared;
@@ -320,6 +324,27 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     !assets[0]!.events.length &&
     !result.nisaAdjustments.length &&
     !result.cashPurchases.length;
+  const canTryExample =
+    firstStep &&
+    assets[0]!.account === "課税口座" &&
+    assets[0]!.initialCostYen === undefined &&
+    Number(assets[0]!.annualPercent) === 0 &&
+    input.years === "1" &&
+    input.months === "0" &&
+    !goal.yen;
+  function tryExample() {
+    store.endFieldEdit();
+    store.edit((p) => ({
+      ...p,
+      period: { ...p.period, years: "20", months: "0" },
+      assets: p.assets.map((a) => ({
+        ...a,
+        monthlyYen: "30000",
+        annualPercent: "5.0",
+      })),
+    }));
+    document.getElementById("results")?.scrollIntoView();
+  }
   const endMonth =
     end !== null && end <= lastCalendarMonth ? toYearMonth(end) : undefined;
   function update<K extends keyof Period>(key: K, value: Period[K]) {
@@ -565,28 +590,23 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                   <label className="stack nisa-option">
                     NISA枠を超えた分
                     <select
-                      id="nisa-action"
-                      value={
-                        !autoLimitNisa
-                          ? "strict"
-                          : taxableOverflow
-                            ? "taxable"
-                            : "skip"
-                      }
+                      value={mode === "growth" && !hasRegular ? "skip" : mode}
                       onChange={(e) => setOverflow(e.target.value)}
                     >
                       <option value="skip">購入を見送る</option>
+                      {hasRegular && (
+                        <option value="growth">成長投資枠で購入する</option>
+                      )}
                       <option value="taxable">課税口座で購入する</option>
                       <option value="strict">試算を止めて確認する</option>
                     </select>
                   </label>
-                  {result.ok && result.nisaAdjustments[0] && (
+                  {mode === "growth" && hasRegular && (
                     <p className="hint">
-                      最初の枠超過は
-                      {japaneseMonth(result.nisaAdjustments[0].yearMonth)}です。
+                      両方の枠で買える商品を想定し、つみたて投資枠を優先します。両枠を超えた分は見送ります。
                     </p>
                   )}
-                  {autoLimitNisa && taxableOverflow && (
+                  {mode === "taxable" && (
                     <p className="hint">
                       同じ年利で別の課税口座に積み立てます。取り崩しは「枠超過分」を指定できます。
                     </p>
@@ -630,6 +650,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                     <ProjectionChart
                       result={result}
                       trend={trend}
+                      onExample={canTryExample ? tryExample : undefined}
                       onStart={
                         firstStep
                           ? () =>

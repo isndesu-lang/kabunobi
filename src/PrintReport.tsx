@@ -4,7 +4,7 @@ import type { Plan } from "./plans";
 import type { Projection } from "./engine/results";
 import { goalStatus } from "./engine/results";
 import { readRate, readYen } from "./engine/planInputs";
-import { withOverflowAccounts } from "./engine/portfolio";
+import { overflowMode, withOverflowAccounts } from "./engine/portfolio";
 import { nisaBucket, buckets, bucketNames } from "./engine/nisa";
 import { japaneseMonth } from "./YearMonthField";
 import { formatRate, yen } from "./settlementDisplay";
@@ -51,10 +51,7 @@ export default function PrintReport({
     };
   }, []);
   if (!printing) return null;
-  const accounts = withOverflowAccounts(
-    plan.assets,
-    !!plan.autoLimitNisa && !!plan.taxableOverflow,
-  );
+  const accounts = withOverflowAccounts(plan.assets, overflowMode(plan));
   const compact =
     accounts.length > 1 ||
     plan.withdrawals.length > 0 ||
@@ -161,7 +158,9 @@ export default function PrintReport({
             <p key={e.id}>
               {e.month} {a.name} {eventNames[e.kind]}{" "}
               {e.kind === "pause"
-                ? ""
+                ? e.endMonth
+                  ? e.endMonth + "まで"
+                  : ""
                 : e.kind === "rate"
                   ? rateLabel(e.value)
                   : amount(e.value)}

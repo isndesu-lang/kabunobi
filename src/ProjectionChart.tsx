@@ -305,12 +305,14 @@ export default function ProjectionChart({
   onAsset,
   onNet,
   onStart,
+  onExample,
 }: {
   result: Projection;
   trend: Trend;
   onAsset: (id: string) => void;
   onNet: (value: boolean) => void;
   onStart?: () => void;
+  onExample?: () => void;
 }) {
   const { selected, showNet, taxApplies } = trend;
   const firstStep = trend.axis.empty && onStart;
@@ -359,14 +361,14 @@ export default function ProjectionChart({
       </div>
       {firstStep ? (
         <div className="first-step">
-          <p>
-            積立額の変更やNISA枠を反映して、
-            <br />
-            取り崩した後の残高まで試算できます。
-          </p>
           <button className="primary" type="button" onClick={firstStep}>
             積立額を入力する
           </button>
+          {onExample && (
+            <button type="button" className="text-button" onClick={onExample}>
+              毎月3万円・年5％・20年で試す
+            </button>
+          )}
         </div>
       ) : (
         <TrendChart trend={trend} />

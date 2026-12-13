@@ -588,6 +588,76 @@ describe("年利変更と入金", () => {
   );
 });
 describe("NISAの購入額を残り枠に合わせる", () => {
+  const grow = { autoLimitNisa: true, growthOverflow: true };
+  it("つみたて枠を優先し、超過月は成長枠を使い、翌年はつみたて枠に戻る", () => {
+    const r = calculatePortfolio(
+      { ...period, years: "1" },
+      [{ ...regular, monthlyYen: "250000" }],
+      grow,
+    );
+    if (!r.ok) throw new Error(r.message);
+    expect(r.assets.map((a) => a.basis.toNumber())).toEqual([1450000, 1800000]);
+    expect(r.nisaAdjustments[0]!.yearMonth).toBe("2039-05");
+    expect(r.nisaAdjustments[0]!.growth.toNumber()).toBe(50000);
+    expect(r.nisa[11]!.growthAnnual.toNumber()).toBe(600000);
+    expect(r.nisa[12]!.growthAnnual.toNumber()).toBe(2400000);
+    expect(r.nisa[12]!.total.toNumber()).toBe(14750000);
+    expect(r.principal.toNumber()).toBe(3250000);
+    expect(r.afterTax.eq(r.balance)).toBe(true);
+  });
+  it("一括購入で使った成長枠と現金の下限を守り、見送り分を引き落とさない", () => {
+    const r = calculatePortfolio(
+      period,
+      [
+        { ...cash, initialYen: "2000000", minimumYen: "100000" },
+        { ...regular, monthlyYen: "2100000", fundingCashId: "cash" },
+        {
+          ...nisa,
+          events: [
+            {
+              id: "buy",
+              month: period.startMonth,
+              kind: "lumpSum",
+              value: "2100000",
+            },
+          ],
+        },
+      ],
+      grow,
+    );
+    if (!r.ok) throw new Error(r.message);
+    expect(r.assets.map((a) => a.balance.toNumber())).toEqual([
+      500000, 1200000, 2100000, 300000,
+    ]);
+    expect(r.nisaAdjustments[0]!.skipped.toNumber()).toBe(400000);
+    expect(
+      r.cashPurchases.find((p) => p.asset === "regular")!.shortage.toNumber(),
+    ).toBe(200000);
+    expect(r.principal.toNumber()).toBe(4100000);
+    expect(r.nisa[0]!.growthAnnual.isZero()).toBe(true);
+  });
+  it.each([
+    ["11900000", "0", 100000],
+    ["11000000", "5750000", 50000],
+  ] as const)(
+    "成長枠の保有分%s円とつみたて枠の保有分%s円を含む上限で止まる",
+    (growth, held, additional) => {
+      const r = calculatePortfolio(
+        period,
+        [
+          { ...regular, initialYen: held, monthlyYen: "2000000" },
+          { ...nisa, initialYen: growth },
+        ],
+        grow,
+      );
+      if (!r.ok) throw new Error(r.message);
+      expect(r.nisaAdjustments[0]!.growth.toNumber()).toBe(additional);
+      expect(r.nisaAdjustments[0]!.skipped.toNumber()).toBe(
+        800000 - additional,
+      );
+      expect(r.contribution.toNumber()).toBe(1200000 + additional);
+    },
+  );
   const split = { autoLimitNisa: true, taxableOverflow: true };
   it("年をまたぐ積立では超過分だけを課税口座で購入し、翌年はNISAを優先する", () => {
     const r = calculatePortfolio(

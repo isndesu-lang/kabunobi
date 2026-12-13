@@ -16,6 +16,7 @@ export interface Plan {
   // 旧版の保存データでは未指定。従来どおり超過時に確認する。
   autoLimitNisa?: boolean;
   taxableOverflow?: boolean;
+  growthOverflow?: boolean;
   goal: Goal;
 }
 export interface Library {
@@ -120,6 +121,8 @@ function validAsset(a: unknown) {
       (e) =>
         object(e) &&
         strings(e, ["month", "value"]) &&
+        (e.endMonth === undefined ||
+          (e.kind === "pause" && typeof e.endMonth === "string")) &&
         choice(e.kind, [
           "rate",
           "contribution",
@@ -176,7 +179,10 @@ function validPlan(p: unknown): p is Plan {
     p.withdrawals.every(validRule) &&
     validOpening(p.nisaOpening) &&
     (p.autoLimitNisa === undefined || typeof p.autoLimitNisa === "boolean") &&
-    (p.taxableOverflow === undefined || typeof p.taxableOverflow === "boolean")
+    (p.taxableOverflow === undefined ||
+      typeof p.taxableOverflow === "boolean") &&
+    (p.growthOverflow === undefined || typeof p.growthOverflow === "boolean") &&
+    !(p.taxableOverflow && p.growthOverflow)
   );
 }
 export function decodeLibrary(raw: string): Library {

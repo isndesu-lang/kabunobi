@@ -6,7 +6,7 @@ import type { EventError, EventKind, PlanEvent } from "./engine/planEvents";
 const labels: Record<EventKind, string> = {
   rate: "年利を変更",
   contribution: "積立額を変更",
-  pause: "積立を停止",
+  pause: "積立を休む",
   resume: "積立を再開",
   lumpSum: "一括投資",
   minimum: "現金最低額を変更",
@@ -51,7 +51,9 @@ export default function EventEditor({
     );
   }
 
-  const firstError = errors?.find((e) => e.kind || e.month || e.value);
+  const firstError = errors?.find(
+    (e) => e.kind || e.month || e.endMonth || e.value,
+  );
   return (
     <details className="asset-events">
       <summary>
@@ -59,7 +61,10 @@ export default function EventEditor({
         {events.length > 0 && <span className="count">{events.length}件</span>}
         {firstError && (
           <span className="collapsed-error error">
-            {firstError.kind || firstError.month || firstError.value}
+            {firstError.kind ||
+              firstError.month ||
+              firstError.endMonth ||
+              firstError.value}
           </span>
         )}
       </summary>
@@ -86,7 +91,12 @@ export default function EventEditor({
                     error?.kind ? `${id}-kind-error` : undefined
                   }
                   onChange={(e) =>
-                    edit(id, { kind: e.target.value as EventKind, value: "" })
+                    edit(id, {
+                      kind: e.target.value as EventKind,
+                      value: "",
+                      endMonth:
+                        e.target.value === "pause" ? event.month : undefined,
+                    })
                   }
                 >
                   {Object.entries(labels)
@@ -108,15 +118,46 @@ export default function EventEditor({
                 )}
               </div>
               <YearMonthField
-                label="適用年月"
+                label={event.kind === "pause" ? "休止開始年月" : "適用年月"}
                 value={event.month}
                 min={startMonth}
                 max={endMonth}
                 error={error?.month}
-                onChange={(month) => edit(id, { month })}
+                onChange={(month) =>
+                  edit(id, {
+                    month,
+                    endMonth:
+                      event.endMonth !== undefined && event.endMonth < month
+                        ? month
+                        : event.endMonth,
+                  })
+                }
               />
               {event.kind === "pause" ? (
-                <p className="hint pause">指定月から積立額は0円になります。</p>
+                <>
+                  {event.endMonth !== undefined && (
+                    <YearMonthField
+                      label="休止終了年月"
+                      value={event.endMonth}
+                      min={event.month}
+                      max={endMonth}
+                      error={error?.endMonth}
+                      onChange={(endMonth) => edit(id, { endMonth })}
+                    />
+                  )}
+                  <label className="check-line">
+                    <input
+                      type="checkbox"
+                      checked={event.endMonth !== undefined}
+                      onChange={(e) =>
+                        edit(id, {
+                          endMonth: e.target.checked ? event.month : undefined,
+                        })
+                      }
+                    />
+                    休止終了の翌月から元の額で再開
+                  </label>
+                </>
               ) : (
                 <AmountField
                   key={event.kind}

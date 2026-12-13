@@ -15,14 +15,12 @@ function Gain({
   basis,
 }: {
   value: Decimal;
-  basis: "税引前" | "税引後";
+  basis?: "税引前" | "税引後";
 }) {
   const rounded = value.round();
   return (
     <div>
-      <dt>
-        運用損益<span>（{basis}）</span>
-      </dt>
+      <dt>運用損益{basis && <span>（{basis}）</span>}</dt>
       <dd
         className={
           rounded.isZero() ? undefined : rounded.lt(0) ? "loss" : "profit"
@@ -48,8 +46,15 @@ function Notices({
   const reserve = result.records.find((r) => r.reserve && r.shortage.gt(0));
   const cash = result.cashPurchases.find((p) => p.shortage.gt(0));
   const first = result.nisaAdjustments[0];
-  const redirected = first?.taxable.gt(0);
   if (!short && !reserve && !cash && !first) return null;
+  const totals = result.nisaAdjustments.reduce(
+    (sum, a) => ({
+      growth: sum.growth.plus(a.growth),
+      taxable: sum.taxable.plus(a.taxable),
+      skipped: sum.skipped.plus(a.skipped),
+    }),
+    { growth: zero, taxable: zero, skipped: zero },
+  );
   function detail(month: string) {
     return (
       onDetail && (
@@ -95,26 +100,17 @@ function Notices({
           <b>
             {japaneseMonth(first.yearMonth)}に{first.reason}を超えます。
           </b>
-          期間中に
-          {redirected ? "課税口座で購入した超過分" : "見送った金額"}は
-          <b>
-            {shortageYen(
-              result.nisaAdjustments.reduce(
-                (sum, r) => sum.plus(redirected ? r.taxable : r.skipped),
-                zero,
-              ),
-            )}
-          </b>
-          です。{detail(first.yearMonth)}
-          {onDetail && (
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => document.getElementById("nisa-action")?.focus()}
-            >
-              超過分の設定を変更
-            </button>
-          )}
+          期間中の超過分は
+          {[
+            totals.growth.gt(0) &&
+              "成長投資枠で" + shortageYen(totals.growth) + "購入",
+            totals.taxable.gt(0) &&
+              "課税口座で" + shortageYen(totals.taxable) + "購入",
+            totals.skipped.gt(0) && shortageYen(totals.skipped) + "見送り",
+          ]
+            .filter(Boolean)
+            .join("、")}
+          。{detail(first.yearMonth)}
         </p>
       )}
     </div>
@@ -133,12 +129,14 @@ export function Summary({
   const duration = durationLabel(result.rows.length);
   const amount = yen(result.balance).slice(0, -1);
   const netAmount = yen(result.afterTax).slice(0, -1);
+  const same = amount === netAmount;
   return (
     <section className="summary-panel panel" id={id} aria-label="試算結果">
-      <div className="balances">
+      <div className={same ? "balances shared-balance" : "balances"}>
         <div>
           <h2>
-            {duration}後の総資産額<span>（税引前）</span>
+            {duration}後の総資産額
+            <span>{same ? "（税引前・税引後共通）" : "（税引前）"}</span>
           </h2>
           <div
             className={
@@ -150,15 +148,17 @@ export function Summary({
             <span>円</span>
           </div>
         </div>
-        <div className="after-tax">
-          <h2>
-            運用終了時の手取り<span>（全売却）</span>
-          </h2>
-          <strong className={netAmount.length > 13 ? "large-value" : ""}>
-            {netAmount}
-            <span>円</span>
-          </strong>
-        </div>
+        {!same && (
+          <div className="after-tax">
+            <h2>
+              運用終了時の手取り<span>（全売却）</span>
+            </h2>
+            <strong className={netAmount.length > 13 ? "large-value" : ""}>
+              {netAmount}
+              <span>円</span>
+            </strong>
+          </div>
+        )}
       </div>
       <Notices result={result} onDetail={onDetail} />
     </section>
@@ -166,14 +166,15 @@ export function Summary({
 }
 
 export function KeyFigures({ result }: { result: Projection }) {
+  const same = result.gain.round().eq(result.gainAfterSale.round());
   return (
     <dl className="key-figures">
       <div>
         <dt>累計投資元本</dt>
         <dd>{yen(result.principal)}</dd>
       </div>
-      <Gain value={result.gain} basis="税引前" />
-      <Gain value={result.gainAfterSale} basis="税引後" />
+      <Gain value={result.gain} basis={same ? undefined : "税引前"} />
+      {!same && <Gain value={result.gainAfterSale} basis="税引後" />}
     </dl>
   );
 }

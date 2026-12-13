@@ -191,7 +191,7 @@ export default function PlanManager({
               >
                 1つ前に戻す
               </button>
-              <button type="button" className="reset-plan" onClick={onReset}>
+              <button type="button" onClick={onReset}>
                 入力をすべて消す
               </button>
             </div>
@@ -319,35 +319,6 @@ export default function PlanManager({
           {panel === "help" && (
             <>
               <a href="./guide.html">株のびの使い方と試算例</a>
-              {result?.principal.isZero() &&
-                result.balance.isZero() &&
-                store.plan.assets.length === 1 &&
-                !store.plan.withdrawals.length &&
-                !store.plan.assets[0]!.events.length &&
-                store.plan.assets[0]!.account === "課税口座" && (
-                  <p>
-                    <button
-                      className="secondary"
-                      type="button"
-                      onClick={() => {
-                        store.endFieldEdit();
-                        store.edit((p) => ({
-                          ...p,
-                          period: { ...p.period, years: "20", months: "0" },
-                          assets: p.assets.map((a) => ({
-                            ...a,
-                            monthlyYen: "30000",
-                            annualPercent: "5.0",
-                          })),
-                        }));
-                        close();
-                        document.getElementById("results")?.scrollIntoView();
-                      }}
-                    >
-                      毎月3万円・年5％・20年で試す
-                    </button>
-                  </p>
-                )}
               <h3>積立を試す</h3>
               <p>
                 開始年月と期間を指定し、資産ごとに金額と年利を入力します。グラフの実線は資産額、破線は投資元本です。
@@ -359,7 +330,7 @@ export default function PlanManager({
               </p>
               <h3>途中で条件を変える</h3>
               <p>
-                資産の「条件変更・積立停止/再開・一括投資」で、年利や積立額の変更、停止・再開、一括投資の年月を選べます。
+                「条件変更・積立停止/再開・一括投資」で予定を追加します。「積立を休む」は開始月と終了月を選ぶと、翌月に元の額で再開します。
               </p>
               <h3>取り崩す</h3>
               <p>

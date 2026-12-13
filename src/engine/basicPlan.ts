@@ -124,6 +124,7 @@ export class InvestmentBalance {
   private opening: Decimal;
   private rate: Decimal;
   private contribution: Decimal;
+  private pausedThrough = -1;
   private factors: Decimal[];
   private deposits: Decimal[] = [];
   private ends: Decimal[] = [];
@@ -150,9 +151,11 @@ export class InvestmentBalance {
       this.settle(this.balance);
     }
     this.contribution = change?.contribution ?? this.contribution;
+    if (change?.pausedThrough !== undefined)
+      this.pausedThrough = change.pausedThrough;
     return {
       annualPercent: this.rate,
-      contribution: this.contribution,
+      contribution: month <= this.pausedThrough ? zero : this.contribution,
       lumpSum: change?.lumpSum ?? zero,
     };
   }

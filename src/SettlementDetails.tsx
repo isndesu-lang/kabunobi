@@ -56,9 +56,14 @@ export default function SettlementDetails({
               {names.get(a.asset)}の{a.kind === "lumpSum" ? "一括投資" : "積立"}
               は、{a.reason}に合わせて
               {yen(a.amount)}を購入し、
-              {a.taxable.gt(0)
-                ? "超過分の" + yen(a.taxable) + "を課税口座で購入しました。"
-                : shortageYen(a.skipped) + "を見送りました。"}
+              {a.growth.gt(0) &&
+                "成長投資枠で" +
+                  yen(a.growth) +
+                  "を購入" +
+                  (a.skipped.gt(0) ? "、" : "しました。")}
+              {a.taxable.gt(0) &&
+                "超過分の" + yen(a.taxable) + "を課税口座で購入しました。"}
+              {a.skipped.gt(0) && shortageYen(a.skipped) + "を見送りました。"}
             </p>
           ))}
           {purchases.map((p, i) => (
