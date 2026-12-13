@@ -147,12 +147,6 @@ export default function AssetEditor({
           <AmountField
             label="想定年利"
             inputId={asset.id + "-rate"}
-            labelNote={
-              <>
-                <span>信託報酬・</span>
-                <span>手数料控除後</span>
-              </>
-            }
             annualRate
             value={asset.annualPercent}
             unit="%"

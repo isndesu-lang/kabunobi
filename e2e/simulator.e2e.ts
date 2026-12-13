@@ -424,7 +424,7 @@ test("カレンダーを使わずに期間内の一括投資と取り崩しの�
   await page.getByLabel("毎月の積立額（円）").fill("10000");
   await page.getByLabel("想定年利（%）").fill("5");
   await month(page, "運用開始", "2032", "9");
-  await expect(page.getByText(/運用終了 2033年8月/)).toBeVisible();
+  await expect(page.getByText(/運用終了 2033年8月/)).toHaveCount(0);
   await page
     .getByText("条件変更・積立停止/再開・一括投資", { exact: true })
     .click();
@@ -479,7 +479,13 @@ test("利回りを再入力してもグラフで選択した税引後表示を�
   await month(page, "運用開始", "2035", "6");
   await page.getByLabel("初期資産額（円）").fill("10000");
   await page.getByLabel("運用期間の年").fill("2");
-  await expect(page.getByText(/運用終了 2037年5月/)).toBeVisible();
+  await page.getByText("グラフの表示期間", { exact: true }).click();
+  await expect(page.getByLabel("グラフ終了年", { exact: true })).toHaveValue(
+    "2037",
+  );
+  await expect(page.getByLabel("グラフ終了月", { exact: true })).toHaveValue(
+    "5",
+  );
 
   await expect(page.getByLabel("運用期間の年")).toHaveValue("2");
   await click(page, "税引後");

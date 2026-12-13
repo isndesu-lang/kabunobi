@@ -43,6 +43,66 @@ test("成長枠を優先する積立は両枠と課税に分けて年明けに�
   ).toBe(100000);
   expect(r.principal.toNumber()).toBe(4550000);
 });
+// 期待値は55桁の固定小数点で年倍率の12乗根を二分探索し、等額積立の終価式で算出。
+// 増額例では月3万円を20年、月2万円を10年の2つに分けて計算。
+test.each([
+  [
+    "0",
+    "30000",
+    "5",
+    "20",
+    "end",
+    false,
+    "12174134.55953409676723676036044527540896696",
+  ],
+  [
+    "0",
+    "30000",
+    "5",
+    "20",
+    "end",
+    true,
+    "15261397.78556341508635870326325797036343680",
+  ],
+  [
+    "1000000",
+    "50000",
+    "7",
+    "30",
+    "start",
+    false,
+    "66415497.95912518787097791337125068933864788",
+  ],
+  [
+    "500000",
+    "20000",
+    "-3",
+    "10",
+    "end",
+    false,
+    "2440276.85847260665720265062458017947937141",
+  ],
+] as const)(
+  "長期の複利式と照合 初期%s円・月%s円・年%s%%・%s年・%s・増額%s",
+  (initialYen, monthlyYen, annualPercent, years, timing, change, expected) => {
+    const { p, a } = setup();
+    p.period = { ...p.period, startMonth: "2027-01", years, timing };
+    Object.assign(a, { initialYen, monthlyYen, annualPercent });
+    if (change)
+      a.events = [
+        {
+          id: "increase",
+          kind: "contribution",
+          month: "2037-01",
+          value: "50000",
+        },
+      ];
+    const actual = run(p).balance;
+    expect(actual.minus(expected).abs().lt("1e-15")).toBe(true);
+    expect(actual.toFixed(0)).toBe(new Amount(expected).toFixed(0));
+  },
+);
+
 test("同じNISA枠を共有しても、超過分は資産ごとの購入先にだけ回す", () => {
   const { p, a } = setup();
   const b = newAsset(2);

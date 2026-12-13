@@ -35,7 +35,7 @@ import {
 } from "./engine/planInputs";
 
 import { ArrowDown, ArrowUp, Plus, Undo2, Redo2 } from "lucide-react";
-import YearMonthField, { japaneseMonth } from "./YearMonthField";
+import YearMonthField from "./YearMonthField";
 
 import type { Projection } from "./engine/results";
 import { timeline } from "./insights";
@@ -570,7 +570,6 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
         onChange={(v) => update("startMonth", v)}
         error={errors.startMonth}
       />
-      {endMonth && <p className="until">運用終了 {japaneseMonth(endMonth)}</p>}
     </>
   );
   const timingFields = (
@@ -1041,7 +1040,8 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
           )}
         </div>
         <p className="note">
-          想定利回りに基づく試算で、将来の運用成果を保証するものではありません。税額は概算です。
+          将来の運用成果を保証するものではありません。税額は概算です。{" "}
+          <a href="./guide.html#change">積立額を途中で変える試算例と計算方法</a>
         </p>
       </main>
       {result.ok && trend && (

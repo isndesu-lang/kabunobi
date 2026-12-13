@@ -100,7 +100,9 @@ export default function PrintReport({
         </h2>
         <TrendChart
           trend={trend}
-          printHeight={hasNotices ? 185 : compact ? 229 : 282}
+          printHeight={
+            hasNotices || accounts.length > 3 ? 150 : compact ? 185 : 255
+          }
         />
         <KeyFigures result={result} asset={trend.selected} />
       </section>
