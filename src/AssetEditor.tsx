@@ -7,7 +7,13 @@ import { yen } from "./settlementDisplay";
 import { assetColor } from "./settlementDisplay";
 import EventEditor from "./EventEditor";
 import { SourceEditor } from "./WithdrawalEditor";
-import { accounts, type Asset, type AssetErrors } from "./engine/portfolio";
+import {
+  accounts,
+  assetKinds,
+  isCash,
+  type Asset,
+  type AssetErrors,
+} from "./engine/portfolio";
 
 interface Props {
   onCopy: () => void;
@@ -34,9 +40,8 @@ export function ContributionTotal({ assets }: { assets: readonly Asset[] }) {
   for (const a of assets) {
     const amount = readBaseYen(a.monthlyYen);
     if (!amount) return null;
-    if (a.account !== "現金") total = total.plus(amount);
-    if (a.account === "現金" || !a.fundingCashId)
-      external = external.plus(amount);
+    if (!isCash(a.account)) total = total.plus(amount);
+    if (isCash(a.account) || !a.fundingCashId) external = external.plus(amount);
   }
   return (
     <div className="monthly-budget">
@@ -67,7 +72,8 @@ export default function AssetEditor({
   onEdit,
   onRemove,
 }: Props) {
-  const cash = asset.account === "現金";
+  const cash = isCash(asset.account);
+  const deposit = asset.account === "預金";
   const tools = (
     <div className="asset-tools">
       <button type="button" className="text-button" onClick={onCopy}>
@@ -124,6 +130,30 @@ export default function AssetEditor({
         )}
       </div>
       {errors?.name && <p className="error">{errors.name}</p>}
+      {!cash && (
+        <label className="account-row">
+          資産の種類
+          <select
+            aria-label="資産の種類"
+            value={asset.category ?? ""}
+            onChange={(e) =>
+              onEdit({
+                category: (e.target.value || undefined) as Asset["category"],
+              })
+            }
+          >
+            <option value="">指定なし</option>
+            {assetKinds.map((kind) => (
+              <option key={kind}>{kind}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!cash && asset.category && (
+        <p className="hint">
+          構成比の集計に使います。分配金・為替変動を含めた円ベースの年利を入力してください。
+        </p>
+      )}
     </>
   );
   const hasBalance =
@@ -142,10 +172,10 @@ export default function AssetEditor({
         error={errors?.monthlyYen}
         onChange={(monthlyYen) => onEdit({ monthlyYen })}
       />
-      {!cash && (
+      {(!cash || deposit) && (
         <>
           <AmountField
-            label="想定年利"
+            label={deposit ? "税引後の年利" : "想定年利"}
             inputId={asset.id + "-rate"}
             annualRate
             value={asset.annualPercent}
@@ -165,9 +195,7 @@ export default function AssetEditor({
           onChange={(e) => {
             const account = e.target.value as Asset["account"];
             onEdit(
-              account === "現金"
-                ? { account, annualPercent: "0" }
-                : { account },
+              isCash(account) ? { account, annualPercent: "0" } : { account },
             );
           }}
         >
@@ -226,7 +254,7 @@ export default function AssetEditor({
 
       <div className="fields">
         {!cash &&
-          (assets.some((a) => a.account === "現金") || asset.fundingCashId) && (
+          (assets.some((a) => isCash(a.account)) || asset.fundingCashId) && (
             <label>
               積立・一括購入の原資
               <select
@@ -236,17 +264,17 @@ export default function AssetEditor({
                 <option value="">外部からの追加資金</option>
                 {asset.fundingCashId &&
                   !assets.some(
-                    (a) => a.id === asset.fundingCashId && a.account === "現金",
+                    (a) => a.id === asset.fundingCashId && isCash(a.account),
                   ) && (
                     <option value={asset.fundingCashId}>
                       現金を選び直してください
                     </option>
                   )}
                 {assets
-                  .filter((a) => a.account === "現金")
+                  .filter((a) => isCash(a.account))
                   .map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.name}（現金）
+                      {a.name}（{a.account}）
                     </option>
                   ))}
               </select>
@@ -259,7 +287,7 @@ export default function AssetEditor({
       {cash && (
         <details className="asset-events">
           <summary>
-            手元に残す現金
+            手元に残す{asset.account}
             {asset.minimumYen && asset.minimumYen !== "0" ? "（設定済み）" : ""}
           </summary>
           <label>
@@ -272,14 +300,14 @@ export default function AssetEditor({
             />
           </label>
           <p className="hint">
-            この金額を残して現金を使います。
-            {assets.some((a) => a.account !== "現金") &&
+            この金額を残して{asset.account}を使います。
+            {assets.some((a) => !isCash(a.account)) &&
               "補充元を選ぶと、月末の不足分を上から順に売って補います。"}
           </p>
-          {assets.some((a) => a.account !== "現金") ||
+          {assets.some((a) => !isCash(a.account)) ||
           asset.refillFrom?.length ? (
             <SourceEditor
-              assets={assets.filter((a) => a.account !== "現金")}
+              assets={assets.filter((a) => !isCash(a.account))}
               sources={(asset.refillFrom ?? []).map((assetId) => ({
                 assetId,
                 weight: "",
@@ -294,12 +322,18 @@ export default function AssetEditor({
         <p className="error">{errors.minimumYen ?? errors.refillFrom}</p>
       )}
       {!onRemove && (
-        <details
-          className="asset-events asset-advanced"
-          open={advancedOpen || !!errors?.name}
-          onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
-        >
-          <summary>詳細設定（資産名・購入時期など）</summary>
+        <details className="asset-events asset-advanced" open={advancedOpen}>
+          <summary
+            onClick={(e) => {
+              e.preventDefault();
+              setAdvancedOpen((prev) => !prev);
+            }}
+          >
+            詳細設定（資産名・購入時期など）
+            {errors?.name && (
+              <span className="collapsed-error error">{errors.name}</span>
+            )}
+          </summary>
           {nameField}
           {timingFields}
           {tools}
@@ -308,6 +342,7 @@ export default function AssetEditor({
       <EventEditor
         onSplit={onSplit}
         cash={cash}
+        deposit={deposit}
         regular={asset.account === "NISAつみたて投資枠"}
         events={asset.events}
         errors={errors?.events}

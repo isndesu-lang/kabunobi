@@ -1,3 +1,4 @@
+import { isCash } from "./engine/portfolio";
 import type { Decimal } from "decimal.js";
 import type { Projection } from "./engine/results";
 import { shortageYen, yen } from "./settlementDisplay";
@@ -209,6 +210,9 @@ export function KeyFigures({
   const same = shown.gain.round().eq(net.round());
   return (
     <>
+      {!asset && result.extension && (
+        <p className="selected-label">運用終了時の合計</p>
+      )}
       {asset && (
         <p className="selected-label">
           {asset.name}（{asset.account}）の運用終了時
@@ -235,7 +239,7 @@ export function Breakdown({
 }) {
   const remainingTax = result.balance.minus(result.afterTax);
   const heldBasis = result.assets.reduce(
-    (sum, a) => (a.account === "現金" ? sum : sum.plus(a.basis)),
+    (sum, a) => (isCash(a.account) ? sum : sum.plus(a.basis)),
     zero,
   );
   return (

@@ -1,4 +1,9 @@
-import { accounts, type Asset, type Period } from "./engine/portfolio";
+import {
+  accounts,
+  assetKinds,
+  type Asset,
+  type Period,
+} from "./engine/portfolio";
 import { toYearMonth } from "./engine/planInputs";
 import { policyVersion } from "./engine/taxPolicy";
 import type { Goal } from "./engine/results";
@@ -114,6 +119,7 @@ function validAsset(a: unknown) {
     object(a) &&
     strings(a, ["id", "name", "initialYen", "monthlyYen", "annualPercent"]) &&
     choice(a.account, accounts) &&
+    (a.category === undefined || choice(a.category, assetKinds)) &&
     (a.overflow === undefined ||
       choice(a.overflow, [
         "strict",
@@ -154,6 +160,9 @@ function validRule(r: unknown) {
     object(r) &&
     strings(r, ["id", "startMonth", "endMonth", "value", "destination"]) &&
     choice(r.kind, ["once", "monthly", "rate"]) &&
+    (r.afterPeriod === undefined ||
+      (typeof r.afterPeriod === "boolean" &&
+        (!r.afterPeriod || (r.kind !== "once" && r.endMonth === "")))) &&
     choice(r.unit, ["gross", "net"]) &&
     choice(r.allocation, ["priority", "weighted"]) &&
     Array.isArray(r.sources) &&

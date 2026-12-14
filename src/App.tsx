@@ -73,15 +73,15 @@ function MonthlyTable({
   const year = Math.min(selectedYear, yearCount);
   const visible = rows.slice((year - 1) * 12, year * 12);
   return (
-    <details
-      className="monthly-disclosure"
-      open={open}
-      onToggle={(event) => {
-        const next = event.currentTarget.open;
-        if (next !== open) onDisplay({ open: next });
-      }}
-    >
-      <summary>月ごとの明細を見る</summary>
+    <details className="monthly-disclosure" open={open}>
+      <summary
+        onClick={(event) => {
+          event.preventDefault();
+          onDisplay({ open: !open });
+        }}
+      >
+        月ごとの明細を見る
+      </summary>
       <div className="monthly-options">
         {yearCount > 1 && (
           <label className="year-select">
@@ -286,6 +286,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
   const calculated = useMemo(
     () =>
       calculatePortfolio(input, assets, {
+        projectWithdrawals: true,
         withdrawals,
         autoLimitNisa,
         taxableOverflow,
@@ -340,8 +341,11 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     monthValid &&
     extraMonths === 0;
   const [range, setRange] = useState({ from: "", until: "" });
-  const last = result.ok ? result.yearMonth : "";
-  const canZoom = result.ok && result.rows.length > 12;
+  const last = result.ok
+    ? (result.extension?.rows.at(-1)?.yearMonth ?? result.yearMonth)
+    : "";
+  const canZoom =
+    result.ok && result.rows.length + (result.extension?.rows.length ?? 0) > 12;
   const from =
     canZoom && range.from >= input.startMonth && range.from <= last
       ? range.from
@@ -350,10 +354,8 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     canZoom && range.until >= from && range.until <= last ? range.until : last;
   const events = useMemo(
     () =>
-      result.ok
-        ? timeline(store.plan).filter((e) => e.month <= result.yearMonth)
-        : [],
-    [result, store.plan],
+      result.ok ? timeline(store.plan).filter((e) => e.month <= last) : [],
+    [result, store.plan, last],
   );
   const trend = useMemo(
     () =>
@@ -451,6 +453,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       name: source.name + "（" + event.month + " 一括分）",
       account: bonus ? "NISA成長投資枠" : source.account,
       annualPercent: source.annualPercent,
+      category: source.category,
       fundingCashId: source.fundingCashId,
       overflow:
         bonus && policy.startsWith("growth")
@@ -664,7 +667,23 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
         store={store}
         result={result.ok ? result : undefined}
       />
-      <main className="page-width" onBlur={store.endFieldEdit}>
+      <main
+        className="page-width"
+        onBlur={store.endFieldEdit}
+        onPointerDownCapture={(e) => {
+          // 入力を離れた瞬間にエラー行が増えても、押し始めた見出しでクリックを受け取る。
+          if (
+            e.button !== 0 ||
+            !e.isPrimary ||
+            !(document.activeElement instanceof HTMLInputElement) ||
+            !(e.target instanceof Element)
+          )
+            return;
+          e.target
+            .closest("summary, .editor-row > button")
+            ?.setPointerCapture(e.pointerId);
+        }}
+      >
         <div className="workspace">
           <div className="controls" id="inputs">
             <div className="edit-actions">

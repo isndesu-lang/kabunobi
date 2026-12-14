@@ -20,6 +20,68 @@ async function month(page: Page, label: string, year: string, m: string) {
     .getByRole("combobox", { name: label + "月", exact: true })
     .selectOption(m);
 }
+test("預金の年利と運用終了翌月からの取り崩しをグラフに反映", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await month(page, "運用開始", "2027", "1");
+  await page.getByLabel("口座区分").selectOption("預金");
+  await page.getByLabel("初期資産額（円）").fill("100000");
+  await page.getByLabel("税引後の年利（%）").fill("1");
+  await click(page, "毎月定額");
+  await page.getByLabel("運用終了の翌月から取り崩す").check();
+  await page.getByLabel("取り崩し額（円）", { exact: true }).fill("25000");
+  await expect(page.locator(".total-value").first()).toContainText("101,000円");
+  await expect(page.locator(".trend .projection-note")).toContainText(
+    "2028年5月に総資産が0円",
+  );
+  await page.getByLabel("運用期間の年").fill("2");
+  await expect(page.locator(".trend .projection-note")).toContainText(
+    "2029年5月に総資産が0円",
+  );
+});
+test("口座をまたいで同じ種類の資産をまとめられる", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".asset-advanced > summary").click();
+  await page.getByLabel("資産の種類").selectOption("ETF");
+  await page.getByLabel("初期資産額（円）").fill("100000");
+  await click(page, "資産を追加");
+  await page.getByLabel("口座区分").last().selectOption("NISA成長投資枠");
+  await page.getByLabel("資産の種類").last().selectOption("ETF");
+  await page.getByLabel("初期資産額（円）").last().fill("200000");
+  await page.getByText("資産構成比", { exact: true }).click();
+  await page.getByLabel("種類別にまとめる").check();
+  const groups = page.locator(".allocation li");
+  await expect(groups).toHaveCount(1);
+  await expect(groups).toContainText("ETF100.0%300,000円");
+});
+test("スマホで見出し右端を押すと入力エラーや再描画後も閉じたままになる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 780 });
+  await page.goto("/");
+  await click(page, "毎月3万円・年5％・20年で試す");
+  for (const selector of [
+    ".goal",
+    ".monthly-disclosure",
+    ".yearly",
+    ".asset-advanced",
+  ]) {
+    const section = page.locator(selector).first();
+    const summary = section.locator(":scope > summary");
+    await summary.click();
+    await expect(section).toHaveJSProperty("open", true);
+    if (selector === ".asset-advanced") await assetName(page).fill("");
+    const size = (await summary.boundingBox())!;
+    await summary.click({
+      position: { x: size.width - 8, y: size.height / 2 },
+    });
+    await expect(section).toHaveJSProperty("open", false);
+    await page.getByLabel("毎月の積立額（円）").first().fill("10000");
+    await expect(section).toHaveJSProperty("open", false);
+  }
+});
+
 async function backup(page: Page) {
   await click(page, "保存・印刷");
   await page
@@ -441,7 +503,7 @@ test("カレンダーを使わずに期間内の一括投資と取り崩しの�
   await click(page, "毎月定額");
   await page.getByLabel("売却額（税引前）（円）").fill("50000");
   await month(page, "開始", "2033", "4");
-  await page.getByLabel("運用終了まで毎月続ける").uncheck();
+  await page.getByLabel("終了月を指定しない").uncheck();
   await expect(page.getByLabel("終了年", { exact: true })).toHaveCount(0);
   await page.getByLabel("終了月", { exact: true }).selectOption("5");
   await expect(page.locator(".key-figures")).toContainText("1,370,000円");
@@ -513,7 +575,7 @@ test("狭い画面でも予定と取り崩しの年月を枠内で操作でき�
   await page.getByLabel("内容", { exact: true }).selectOption("pause");
   await click(page, "毎月定率");
   await page.getByLabel("年間取り崩し率（%）").fill("4");
-  await page.getByLabel("運用終了まで毎月続ける").uncheck();
+  await page.getByLabel("終了月を指定しない").uncheck();
   await expect(
     page.getByRole("region", { name: "取引明細", exact: true }),
   ).toBeVisible();

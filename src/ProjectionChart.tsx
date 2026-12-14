@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useLayoutEffect,
   useRef,
   useState,
@@ -22,7 +23,7 @@ import {
 import type { Trend } from "./trend";
 import type { Goal, Projection } from "./engine/results";
 import { goalStatus } from "./engine/results";
-import { isTaxable } from "./engine/portfolio";
+import { isCash, isTaxable } from "./engine/portfolio";
 import { readYen } from "./engine/planInputs";
 import { yen, assetColor } from "./settlementDisplay";
 import { AmountField } from "./InputFields";
@@ -52,6 +53,8 @@ export function TrendChart({
   const print = printHeight !== undefined;
   const {
     series,
+    periodEnd,
+    extension,
     months,
     selected,
     markers,
@@ -79,6 +82,13 @@ export function TrendChart({
           borderColor: colors[i],
           borderWidth: i === 0 ? 3 : 2,
           borderDash: i ? [8, 5] : [],
+          ...(!i &&
+            extension && {
+              segment: {
+                borderDash: (ctx) =>
+                  months[ctx.p1DataIndex]! > periodEnd ? [5, 4] : [],
+              },
+            }),
           backgroundColor: i ? colors[i] : "rgba(0,110,104,0.065)",
           pointBackgroundColor: (ctx) =>
             !i && markers.has(months[ctx.dataIndex]!) ? "#7551ab" : colors[i],
@@ -217,6 +227,8 @@ export function TrendChart({
     months,
     series,
     print,
+    periodEnd,
+    extension,
     scale,
     empty,
     suggestedMin,
@@ -226,6 +238,7 @@ export function TrendChart({
     reached,
   ]);
   const title = (selected?.name ?? "総資産") + "の推移";
+  const projectedEnd = extension?.rows.at(-1)?.yearMonth;
   return (
     <>
       <div className="chart-key">
@@ -260,6 +273,27 @@ export function TrendChart({
           aria-label={title + "、" + series[0]!.label + "と累計投資元本"}
         />
       </div>
+      {extension && projectedEnd && (
+        <p className="hint projection-note">
+          {japaneseMonth(periodEnd)}の運用終了後は積立なし・年利0％（破線）。
+          {extension.stopped === "empty"
+            ? japaneseMonth(projectedEnd) +
+              "に総資産が0円になります" +
+              (extension.firstShortage === projectedEnd
+                ? "（最終月は一部不足）。"
+                : "。")
+            : extension.stopped === "unavailable"
+              ? japaneseMonth(projectedEnd) +
+                "以降は指定した資産から取り崩せません。"
+              : japaneseMonth(projectedEnd) + "まで表示（最長100年）。"}
+          {extension.firstShortage &&
+            (extension.stopped === "limit" ||
+              extension.firstShortage !== projectedEnd) &&
+            "延長後の初回不足は" +
+              japaneseMonth(extension.firstShortage) +
+              "です。"}
+        </p>
+      )}
     </>
   );
 }
@@ -274,8 +308,32 @@ export function Allocation({ result }: { result: Projection }) {
       : when === "month" && selectedMonth >= 0
         ? selectedMonth
         : result.rows.length - 1;
-  const amount = (a: Projection["assets"][number]) =>
-    index < 0 ? a.openingBalance : a.rows[index]!.balance;
+  const [byKind, setByKind] = useState(false);
+  const canGroup = result.assets.some((a) => !isCash(a.account) && a.category);
+  const grouped = byKind && canGroup;
+  const groups = useMemo(() => {
+    const rows = result.assets.map((a) => ({
+      id: a.id,
+      name: a.name,
+      account: a.account as string,
+      kind: isCash(a.account) ? a.account : (a.category ?? "未分類"),
+      balance: index < 0 ? a.openingBalance : a.rows[index]!.balance,
+    }));
+    if (!grouped) return rows;
+    const categories = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const prior = categories.get(row.kind);
+      if (prior) prior.balance = prior.balance.plus(row.balance);
+      else
+        categories.set(row.kind, {
+          ...row,
+          id: row.kind,
+          name: row.kind,
+          account: "",
+        });
+    }
+    return [...categories.values()];
+  }, [grouped, index, result]);
   const total = index < 0 ? result.openingBalance : result.rows[index]!.balance;
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -283,18 +341,13 @@ export function Allocation({ result }: { result: Projection }) {
     const chart = new Chart(canvas.current, {
       type: "doughnut",
       data: {
-        labels: result.assets.map((a) => a.name),
+        labels: groups.map((a) => a.name),
         datasets: [
           {
-            data: result.assets.map((a) =>
-              (index < 0
-                ? a.openingBalance
-                : a.rows[index]!.balance
-              ).toNumber(),
-            ),
-            backgroundColor: result.assets.map((_, i) => assetColor(i)),
+            data: groups.map((a) => a.balance.toNumber()),
+            backgroundColor: groups.map((_, i) => assetColor(i)),
             borderColor: "#fff",
-            borderWidth: result.assets.length === 1 ? 0 : 2,
+            borderWidth: groups.length === 1 ? 0 : 2,
           },
         ],
       },
@@ -307,7 +360,7 @@ export function Allocation({ result }: { result: Projection }) {
       },
     });
     return () => chart.destroy();
-  }, [result, index, total]);
+  }, [groups, total]);
   return (
     <section className="panel allocation" aria-label="資産構成比">
       <div className="panel-heading">
@@ -329,6 +382,16 @@ export function Allocation({ result }: { result: Projection }) {
           <option value="end">終了時</option>
         </select>
       </div>
+      {canGroup && (
+        <label className="check-line">
+          <input
+            type="checkbox"
+            checked={grouped}
+            onChange={(e) => setByKind(e.target.checked)}
+          />
+          種類別にまとめる
+        </label>
+      )}
       {when === "month" && (
         <YearMonthField
           label="構成比の年月"
@@ -345,11 +408,12 @@ export function Allocation({ result }: { result: Projection }) {
           <div className="ring">
             <canvas ref={canvas} aria-hidden="true" />
             <div>
-              <b>{result.assets.length}</b>資産
+              <b>{groups.length}</b>
+              {grouped ? "種類" : "資産"}
             </div>
           </div>
           <ul>
-            {result.assets.map((a, i) => (
+            {groups.map((a, i) => (
               <li key={a.id}>
                 <div>
                   <i
@@ -357,10 +421,11 @@ export function Allocation({ result }: { result: Projection }) {
                     style={{ background: assetColor(i) }}
                   />
                   <strong>{a.name}</strong>
-                  <b>{amount(a).div(total).times(100).toFixed(1)}%</b>
+                  <b>{a.balance.div(total).times(100).toFixed(1)}%</b>
                 </div>
                 <small>
-                  {a.account}・{yen(amount(a))}
+                  {a.account && a.account + "・"}
+                  {yen(a.balance)}
                 </small>
               </li>
             ))}
@@ -388,12 +453,15 @@ export function GoalCard({
     ? result[goal.basis].div(target).times(100)
     : null;
   return (
-    <details
-      className="goal"
-      open={open}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary>目標資産額・積立額の逆算</summary>
+    <details className="goal" open={open}>
+      <summary
+        onClick={(e) => {
+          e.preventDefault();
+          setOpen((v) => !v);
+        }}
+      >
+        目標資産額・積立額の逆算
+      </summary>
       <AmountField
         label="目標資産額"
         value={goal.yen}

@@ -1,3 +1,4 @@
+import { isCash } from "./engine/portfolio";
 import YearMonthField from "./YearMonthField";
 import type { Projection } from "./engine/results";
 import { nisaBucket } from "./engine/nisa";
@@ -15,7 +16,7 @@ function PurchaseSummary({
   const limits = result.nisa[index]!;
   const bought = { regular: zero, growth: zero, taxable: zero };
   for (const asset of result.assets) {
-    if (asset.account === "現金") continue;
+    if (isCash(asset.account)) continue;
     const row = asset.rows[index]!;
     const key = nisaBucket(asset.account) ?? "taxable";
     bought[key] = bought[key].plus(row.contribution).plus(row.lumpSum);

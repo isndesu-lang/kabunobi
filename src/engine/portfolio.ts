@@ -11,6 +11,7 @@ import { Amount, zero } from "./monthly";
 import { NisaLedger, nisaBucket, type NisaOpening } from "./nisa";
 import type { PlanEvent } from "./planEvents";
 import {
+  lastCalendarMonth,
   moneyError,
   readPeriod,
   readRate,
@@ -36,8 +37,21 @@ export const accounts = [
   "NISAつみたて投資枠",
   "NISA成長投資枠",
   "現金",
+  "預金",
   "指定なし",
 ] as const;
+export const assetKinds = [
+  "国内株式",
+  "外国株式",
+  "投資信託",
+  "ETF",
+  "債券ファンド",
+  "金ETF",
+  "REIT",
+] as const;
+export function isCash(account: string) {
+  return account === "現金" || account === "預金";
+}
 export type Asset = Pick<
   BasicPlanInput,
   "initialYen" | "monthlyYen" | "annualPercent"
@@ -45,6 +59,7 @@ export type Asset = Pick<
   id: string;
   name: string;
   account: (typeof accounts)[number];
+  category?: (typeof assetKinds)[number];
   events: readonly PlanEvent[];
   initialCostYen?: string;
   minimumYen?: string;
@@ -61,7 +76,7 @@ export type AssetErrors = Omit<BasicPlanErrors, "duration" | "startMonth"> & {
   fundingCashId?: string;
 };
 export function isTaxable(account: Asset["account"]) {
-  return account !== "現金" && !nisaBucket(account);
+  return !isCash(account) && !nisaBucket(account);
 }
 
 interface NisaOptions {
@@ -128,6 +143,7 @@ export function withOverflowAccounts(
       targets.unshift("growth");
     return targets.map((target): Asset => ({
       id: overflowId(a.id, target),
+      category: a.category,
       name:
         a.name +
         (target === "growth"
@@ -176,6 +192,7 @@ interface AssetResult extends TaxTotals {
   id: string;
   name: string;
   account: Asset["account"];
+  category?: Asset["category"];
   openingBalance: Decimal;
   balance: Decimal;
   principal: Decimal;
@@ -202,6 +219,17 @@ export interface NisaAdjustment {
   taxable: Decimal;
   reason: string;
 }
+type ChartPoint = Pick<
+  TotalRow,
+  "yearMonth" | "balance" | "afterTax" | "principal"
+>;
+interface WithdrawalProjection {
+  rows: ChartPoint[];
+  assets: Map<string, ChartPoint[]>;
+  firstShortage?: string;
+  stopped: "empty" | "unavailable" | "limit";
+}
+
 export type PortfolioResult =
   | {
       ok: false;
@@ -214,6 +242,7 @@ export type PortfolioResult =
     }
   | ({
       ok: true;
+      extension?: WithdrawalProjection;
       assets: AssetResult[];
       rows: TotalRow[];
       openingBalance: Decimal;
@@ -397,6 +426,7 @@ export function calculatePortfolio(
   period: Period,
   inputs: readonly Asset[],
   options: NisaOptions & {
+    projectWithdrawals?: boolean;
     withdrawals?: readonly Withdrawal[];
     nisaOpening?: NisaOpening;
   } = {},
@@ -416,7 +446,7 @@ export function calculatePortfolio(
   if (ids.size !== assets.length || ids.has(""))
     return invalid("資産の識別番号が重複しているか、空欄です。");
   const investments = new Set(
-    assets.filter((a) => a.account !== "現金").map((a) => a.id),
+    assets.filter((a) => !isCash(a.account)).map((a) => a.id),
   );
   const positions: Position[] = [];
   for (const asset of assets) {
@@ -424,7 +454,7 @@ export function calculatePortfolio(
     if (!asset.name.trim()) issues.name = "資産名を入力してください。";
     if (!accounts.includes(asset.account))
       issues.account = "口座区分を選んでください。";
-    const cash = asset.account === "現金";
+    const cash = isCash(asset.account);
     const bucket = nisaBucket(asset.account);
     const plan = prepareBasicPlan({ ...asset, ...period }, cash);
     if (!plan.ok) {
@@ -441,8 +471,10 @@ export function calculatePortfolio(
       issues.initialCostYen = moneyError(asset.initialCostYen ?? "");
     const floor = cash ? readYen(asset.minimumYen ?? "0") : zero;
     if (floor === null) issues.minimumYen = moneyError(asset.minimumYen ?? "");
-    if (cash && !readRate(asset.annualPercent)?.isZero())
+    if (asset.account === "現金" && !readRate(asset.annualPercent)?.isZero())
       issues.annualPercent = "現金の年利は0%です。";
+    if (asset.account === "預金" && readRate(asset.annualPercent)?.lt(0))
+      issues.annualPercent = "預金の税引後年利は0%以上で入力してください。";
     if (
       !cash &&
       asset.fundingCashId &&
@@ -460,11 +492,17 @@ export function calculatePortfolio(
         "補充元には登録済みの投資資産を1回ずつ指定してください。";
     asset.events.forEach((e, i) => {
       const reason =
-        cash && e.kind === "rate" && !readRate(e.value)?.isZero()
-          ? "現金の年利は0%です。"
-          : bucket === "regular" && e.kind === "lumpSum" && !e.growthPurchase
-            ? "つみたて投資枠は定期積立のみ対象です。"
-            : "";
+        asset.account === "預金" &&
+        e.kind === "rate" &&
+        readRate(e.value)?.lt(0)
+          ? "預金の税引後年利は0%以上で入力してください。"
+          : asset.account === "現金" &&
+              e.kind === "rate" &&
+              !readRate(e.value)?.isZero()
+            ? "現金の年利は0%です。"
+            : bucket === "regular" && e.kind === "lumpSum" && !e.growthPurchase
+              ? "つみたて投資枠は定期積立のみ対象です。"
+              : "";
       if (reason) {
         issues.events ??= asset.events.map(() => ({}));
         issues.events[i]!.kind = reason;
@@ -581,6 +619,11 @@ export function calculatePortfolio(
         if (p.cash || !p.asset.fundingCashId)
           p.principal = p.principal.plus(deposit);
       }
+      if (p.asset.account === "預金") {
+        // 税引後の利息だけを損益に計上。元本には足さず、以降の資金移動では再課税しない。
+        p.realized = p.realized.plus(p.holding.balance.minus(p.basis));
+        p.basis = p.holding.balance;
+      }
       const debit = funded.debits.get(p.id);
       if (debit?.gt(0)) {
         p.holding.settle(p.holding.balance.minus(debit));
@@ -641,7 +684,7 @@ export function calculatePortfolio(
       referenced.has(p.id) ||
       p.rows.some((row) => row.contribution.gt(0) || row.lumpSum.gt(0)),
   );
-  return {
+  const result: Extract<PortfolioResult, { ok: true }> = {
     ok: true,
     ...last,
     rows,
@@ -664,10 +707,83 @@ export function calculatePortfolio(
         id: p.id,
         name: p.asset.name.trim(),
         account: p.asset.account,
+        category: p.asset.category,
         openingBalance: p.openingBalance,
         gain: row.balance.minus(p.basis).plus(p.realized),
         rows: p.rows,
       };
     }),
   };
+  // 終了時の集計を確定してから、残高だけを引き続きグラフ用に試算する。
+  if (options.projectWithdrawals && last.balance.gt(0)) {
+    const ongoing = prepared.rules.filter(
+      (r) => r.until > end && r.value.gt(0),
+    );
+    if (ongoing.length)
+      result.extension = projectWithdrawals(
+        end,
+        byId,
+        ongoing,
+        ordered,
+        cashReserves,
+      );
+  }
+  return result;
+}
+
+function projectWithdrawals(
+  end: number,
+  byId: Map<string, Position>,
+  rules: Parameters<typeof runWithdrawals>[1],
+  ordered: Position[],
+  reserves: Position[],
+): WithdrawalProjection {
+  const projection: WithdrawalProjection = {
+    rows: [],
+    assets: new Map(ordered.map((p) => [p.id, []])),
+    stopped: "limit",
+  };
+  const limit = Math.min(end + 100 * 12, lastCalendarMonth);
+  for (let current = end + 1; current <= limit; current++) {
+    const yearMonth = toYearMonth(current);
+    const rate = saleTaxRate(Math.floor(current / 12));
+    const payments = runWithdrawals(byId, rules, current, yearMonth, rate);
+    if (payments.some((r) => r.shortage.gt(0)))
+      projection.firstShortage ??= yearMonth;
+    for (const cash of reserves) {
+      const refill = refillCash(
+        byId,
+        cash,
+        cash.asset.refillFrom ?? [],
+        yearMonth,
+        rate,
+      );
+      if (refill) payments.push(refill);
+    }
+    const point = { yearMonth, balance: zero, afterTax: zero, principal: zero };
+    for (const p of ordered) {
+      const { balance, afterTax, principal } = assetSnapshot(
+        p,
+        current - end,
+        yearMonth,
+        rate,
+      );
+      projection.assets
+        .get(p.id)!
+        .push({ yearMonth, balance, afterTax, principal });
+      point.balance = point.balance.plus(balance);
+      point.afterTax = point.afterTax.plus(afterTax);
+      point.principal = point.principal.plus(principal);
+    }
+    projection.rows.push(point);
+    if (point.balance.isZero()) {
+      projection.stopped = "empty";
+      break;
+    }
+    if (!payments.some((r) => r.lines.some((line) => line.gross.gt(0)))) {
+      projection.stopped = "unavailable";
+      break;
+    }
+  }
+  return projection;
 }

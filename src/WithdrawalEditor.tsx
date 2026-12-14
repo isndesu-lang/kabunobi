@@ -4,7 +4,7 @@ import { japaneseMonth } from "./YearMonthField";
 import { Plus, Trash2, X } from "lucide-react";
 import YearMonthField from "./YearMonthField";
 import { AmountField } from "./InputFields";
-import { isTaxable, type Asset } from "./engine/portfolio";
+import { isCash, isTaxable, type Asset } from "./engine/portfolio";
 import type { Withdrawal, WithdrawalSource } from "./engine/withdrawals";
 
 export function SourceEditor({
@@ -186,7 +186,7 @@ export default function WithdrawalEditor({
     rules.some((r) => r.id === editing) || editing === ""
       ? editing
       : rules[0]?.id;
-  const cash = assets.filter((a) => a.account === "現金");
+  const cash = assets.filter((a) => isCash(a.account));
   function create(kind?: Kind) {
     if (!kind) return;
     const id = crypto.randomUUID();
@@ -280,10 +280,12 @@ export default function WithdrawalEditor({
               </>
             }
             detail={
-              japaneseMonth(r.startMonth) +
-              (once
-                ? ""
-                : "〜" + (r.endMonth ? japaneseMonth(r.endMonth) : "終了時")) +
+              (r.afterPeriod
+                ? "運用終了の翌月から"
+                : japaneseMonth(r.startMonth) +
+                  (once
+                    ? ""
+                    : "〜" + (r.endMonth ? japaneseMonth(r.endMonth) : ""))) +
               " ／ " +
               r.sources
                 .map(
@@ -306,6 +308,7 @@ export default function WithdrawalEditor({
                   if (kind !== r.kind)
                     edit(r.id, {
                       kind,
+                      afterPeriod: kind === "once" ? undefined : r.afterPeriod,
                       value: kind === "rate" || rate ? "" : r.value,
                     });
                 }}
@@ -344,7 +347,7 @@ export default function WithdrawalEditor({
                   key={r.kind}
                   inputId={"withdraw-" + r.id}
                   error={
-                    error?.id === r.id && error.amount
+                    error?.id === r.id && error.amount && r.value.trim()
                       ? error.reason
                       : undefined
                   }
@@ -362,13 +365,15 @@ export default function WithdrawalEditor({
                   placeholder={rate ? "例 4" : "例 50,000"}
                   onChange={(value) => edit(r.id, { value })}
                 />
-                {!r.value.trim() && !rate && (
+                {!r.value.trim() && (
                   <p className="hint">
-                    {!canTax
-                      ? "取り崩し額"
-                      : r.unit === "net"
-                        ? "手取り額"
-                        : "売却額"}
+                    {rate
+                      ? "年間取り崩し率"
+                      : !canTax
+                        ? "取り崩し額"
+                        : r.unit === "net"
+                          ? "手取り額"
+                          : "売却額"}
                     を入力してください。
                   </p>
                 )}
@@ -377,14 +382,31 @@ export default function WithdrawalEditor({
                     取り崩す直前の残高に年率を掛け、12で割った金額を毎月計算します。
                   </p>
                 )}
-                <YearMonthField
-                  label={once ? "実行年月" : "開始年月"}
-                  value={r.startMonth}
-                  min={startMonth}
-                  max={endMonth}
-                  onChange={(month) => edit(r.id, { startMonth: month })}
-                />
-                {!once && (r.startMonth !== endMonth || r.endMonth !== "") && (
+                {!once && (
+                  <label className="check-line">
+                    <input
+                      type="checkbox"
+                      checked={!!r.afterPeriod}
+                      onChange={(e) =>
+                        edit(r.id, {
+                          afterPeriod: e.target.checked,
+                          endMonth: "",
+                        })
+                      }
+                    />
+                    運用終了の翌月から取り崩す
+                  </label>
+                )}
+                {!r.afterPeriod && (
+                  <YearMonthField
+                    label={once ? "実行年月" : "開始年月"}
+                    value={r.startMonth}
+                    min={startMonth}
+                    max={endMonth}
+                    onChange={(month) => edit(r.id, { startMonth: month })}
+                  />
+                )}
+                {!once && !r.afterPeriod && (
                   <>
                     <label className="check-line">
                       <input
@@ -398,7 +420,7 @@ export default function WithdrawalEditor({
                           })
                         }
                       />
-                      運用終了まで毎月続ける
+                      終了月を指定しない
                     </label>
                     {r.endMonth && (
                       <YearMonthField
@@ -410,6 +432,11 @@ export default function WithdrawalEditor({
                       />
                     )}
                   </>
+                )}
+                {!once && !r.endMonth && (
+                  <p className="hint">
+                    運用終了後は積立なし・年利0％で、残高がなくなるまでグラフを延長します（最長100年）。
+                  </p>
                 )}
                 <SourceEditor
                   label="取り崩す資産"
@@ -460,7 +487,7 @@ export default function WithdrawalEditor({
                         )}
                       {destinations.map((a) => (
                         <option key={a.id} value={a.id}>
-                          {a.name}に移す（現金）
+                          {a.name}に移す（{a.account}）
                         </option>
                       ))}
                     </select>

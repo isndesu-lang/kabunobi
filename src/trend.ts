@@ -21,7 +21,10 @@ export function buildTrend(
     ? isTaxable(selected.account)
     : result.assets.some((a) => isTaxable(a.account));
   const showNet = taxApplies && net;
-  const all = selected?.rows ?? result.rows;
+  const tail = selected
+    ? result.extension?.assets.get(selected.id)
+    : result.extension?.rows;
+  const all = [...(selected?.rows ?? result.rows), ...(tail ?? [])];
   const rows = all.filter(
     (r) =>
       (!options.from || r.yearMonth >= options.from) &&
@@ -34,6 +37,15 @@ export function buildTrend(
     labels.push(event.name + " " + event.label);
     markers.set(event.month, labels);
   }
+  const extension =
+    rows.at(-1) && rows.at(-1)!.yearMonth > result.yearMonth
+      ? result.extension
+      : undefined;
+  if (extension)
+    markers.set(result.yearMonth, [
+      ...(markers.get(result.yearMonth) ?? []),
+      "運用終了",
+    ]);
   const goal = !selected ? options.goal : undefined;
   const target = goal ? readYen(goal.yen) : null;
   const basis = goal?.basis ?? "balance";
@@ -66,6 +78,8 @@ export function buildTrend(
   const scale = maximum >= 10000 ? 10000 : 1;
   return {
     selected,
+    periodEnd: result.yearMonth,
+    extension,
     markers,
     target: target?.gt(0) ? target : null,
     goalBasis: basis,

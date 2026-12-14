@@ -19,7 +19,10 @@ function setup() {
   return { p, a };
 }
 function run(p: Plan) {
-  const result = calculatePortfolio(p.period, p.assets, p);
+  const result = calculatePortfolio(p.period, p.assets, {
+    ...p,
+    projectWithdrawals: true,
+  });
   if (!result.ok) throw Error(JSON.stringify(result));
   return result;
 }
@@ -211,4 +214,82 @@ test("NISA見送り設定で目標に届かないときは必要額を提示し�
   p.goal.yen = "1200001";
   a.account = "NISAつみたて投資枠";
   expect(await requiredMonthly(p, a.id, "2039-12")).toBeNull();
+});
+
+test("預金の税引後年利を月複利で反映し、内部振替で元本・税額を増やさない", () => {
+  const { p, a } = setup();
+  a.account = "預金";
+  a.initialYen = "1200000";
+  a.annualPercent = "1";
+  const fund = newAsset(2);
+  fund.category = "債券ファンド";
+  fund.fundingCashId = a.id;
+  fund.events = [
+    { id: "transfer", kind: "lumpSum", month: "2039-12", value: "500000" },
+  ];
+  p.assets.push(fund);
+  const result = run(decodeLibrary(JSON.stringify(newLibrary(p))).plans[0]!);
+  expect(result.assets.map((v) => v.balance.toNumber())).toEqual([
+    712000, 500000,
+  ]);
+  expect(result.assets[1]?.category).toBe("債券ファンド");
+  expect(result.gain.toNumber()).toBe(12000);
+  expect(result.assets[0]?.gain.toNumber()).toBe(12000);
+  expect(result.principal.toNumber()).toBe(1200000);
+  expect(result.afterTax.eq(result.balance)).toBe(true);
+  a.annualPercent = "-1";
+  expect(calculatePortfolio(p.period, p.assets, p).ok).toBe(false);
+});
+
+function drawdown() {
+  const { p, a } = setup();
+  a.monthlyYen = "7500";
+  a.initialYen = "10000";
+  const w: Plan["withdrawals"][number] = {
+    id: "draw",
+    kind: "monthly",
+    startMonth: "2039-12",
+    afterPeriod: true,
+    endMonth: "",
+    unit: "gross",
+    value: "30000",
+    allocation: "priority",
+    sources: [{ assetId: a.id, weight: "100" }],
+    destination: "",
+  };
+  p.withdrawals.push(w);
+  return { p, a, w };
+}
+test("運用終了翌月の定額支出をグラフに延長し、最終月の不足と元の集計を区別", () => {
+  const { p, a } = drawdown();
+  const restored = decodeLibrary(JSON.stringify(newLibrary(p))).plans[0]!;
+  const r = run(restored);
+  expect(r.yearMonth).toBe("2039-12");
+  expect(r.rows).toHaveLength(12);
+  expect(r.balance.toNumber()).toBe(100000);
+  expect(r.records).toHaveLength(0);
+  expect(timeline(restored)[0]?.month).toBe("2040-01");
+  expect(r.extension?.firstShortage).toBe("2040-04");
+  expect(r.extension?.stopped).toBe("empty");
+  for (const id of ["", a.id]) {
+    const t = buildTrend(r, id, false, { from: "2040-01" });
+    expect(t.series[0]!.values.map((v) => v.toNumber())).toEqual([
+      70000, 40000, 10000, 0,
+    ]);
+  }
+});
+test("終了月を指定したら延長せず、未指定なら現金の最低額を守り、定率なら100年が上限", () => {
+  const { p, a, w } = drawdown();
+  w.afterPeriod = false;
+  w.endMonth = "2039-12";
+  expect(run(p).extension).toBeUndefined();
+  w.endMonth = "";
+  a.account = "現金";
+  a.minimumYen = "10000";
+  const r = run(p);
+  expect(r.extension?.stopped).toBe("unavailable");
+  expect(r.extension?.rows.at(-1)?.balance.toNumber()).toBe(10000);
+  w.kind = "rate";
+  w.value = "4";
+  expect(run(p).extension?.rows).toHaveLength(1200);
 });

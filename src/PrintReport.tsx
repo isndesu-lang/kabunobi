@@ -4,7 +4,7 @@ import type { Plan } from "./plans";
 import type { Projection } from "./engine/results";
 import { goalStatus } from "./engine/results";
 import { readRate, readYen } from "./engine/planInputs";
-import { overflowMode, withOverflowAccounts } from "./engine/portfolio";
+import { isCash, overflowMode, withOverflowAccounts } from "./engine/portfolio";
 import { nisaBucket, buckets, bucketNames } from "./engine/nisa";
 import { japaneseMonth } from "./YearMonthField";
 import { formatRate, yen } from "./settlementDisplay";
@@ -133,7 +133,10 @@ export default function PrintReport({
             <tr key={a.id}>
               <th>
                 {a.name}
-                <small>{a.account}</small>
+                <small>
+                  {!isCash(a.account) && a.category && a.category + "・"}
+                  {a.account}
+                </small>
               </th>
               <td>{amount(a.initialYen.trim() || "0")}</td>
               <td>
@@ -141,7 +144,10 @@ export default function PrintReport({
                   ? amount(a.monthlyYen.trim() || "0")
                   : "別枠で購入"}
               </td>
-              <td>{rateLabel(a.annualPercent)}</td>
+              <td>
+                {rateLabel(a.annualPercent)}
+                {a.account === "預金" && "（税引後）"}
+              </td>
               <td>{yen(result.assets[i]!.balance)}</td>
               <td>{yen(result.assets[i]!.afterTax)}</td>
             </tr>
@@ -150,18 +156,18 @@ export default function PrintReport({
       </table>
       {plan.assets.map((a) => (
         <div key={a.id}>
-          {a.account !== "現金" && a.initialCostYen !== undefined && (
+          {!isCash(a.account) && a.initialCostYen !== undefined && (
             <p>
               {a.name} 購入時の金額 {amount(a.initialCostYen)}
             </p>
           )}
-          {a.account === "現金" && a.minimumYen && (
+          {isCash(a.account) && a.minimumYen && (
             <p>
               {a.name} 最低額 {amount(a.minimumYen)} 補充元{" "}
               {a.refillFrom?.map(label).join(" → ") || "なし"}
             </p>
           )}
-          {a.account !== "現金" && a.fundingCashId && (
+          {!isCash(a.account) && a.fundingCashId && (
             <p>
               {a.name} 購入原資 {label(a.fundingCashId)}
             </p>
@@ -199,10 +205,10 @@ export default function PrintReport({
       {plan.withdrawals.length > 0 && <h2>取り崩し</h2>}
       {plan.withdrawals.map((r) => (
         <p key={r.id}>
-          {r.startMonth}
-          {r.kind === "once"
-            ? " 一括"
-            : "〜" + (r.endMonth || result.yearMonth) + " 毎月"}{" "}
+          {r.afterPeriod
+            ? "運用終了の翌月から毎月"
+            : r.startMonth +
+              (r.kind === "once" ? " 一括" : "〜" + r.endMonth + " 毎月")}{" "}
           {r.kind === "rate" ? "年率" + r.value + "%" : amount(r.value)}（
           {r.unit === "net" ? "手取り額" : "売却額"}）
           {r.sources

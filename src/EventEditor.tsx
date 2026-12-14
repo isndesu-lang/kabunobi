@@ -24,6 +24,7 @@ const valueLabels = {
 interface Props {
   onSplit: (id: string) => void;
   cash?: boolean;
+  deposit?: boolean;
   regular?: boolean;
   events: readonly PlanEvent[];
   errors?: readonly EventError[];
@@ -34,6 +35,7 @@ interface Props {
 
 export default function EventEditor({
   cash,
+  deposit,
   onSplit,
   regular,
   events,
@@ -58,6 +60,9 @@ export default function EventEditor({
           }
         : { id, month: startMonth, kind: "contribution", value: "" },
     ]);
+    requestAnimationFrame(() => {
+      if (details.current?.open) document.getElementById(id + "-kind")?.focus();
+    });
   }
 
   function edit(id: string, patch: Partial<Omit<PlanEvent, "id">>) {
@@ -113,7 +118,6 @@ export default function EventEditor({
                   <select
                     id={`${id}-kind`}
                     value={event.kind}
-                    autoFocus
                     aria-invalid={Boolean(error?.kind)}
                     aria-describedby={
                       error?.kind ? `${id}-kind-error` : undefined
@@ -135,7 +139,10 @@ export default function EventEditor({
                       .filter(
                         ([kind]) =>
                           (kind !== "minimum" || cash || event.kind === kind) &&
-                          (kind !== "rate" || !cash || event.kind === kind),
+                          (kind !== "rate" ||
+                            !cash ||
+                            deposit ||
+                            event.kind === kind),
                       )
                       .map(([kind, label]) => (
                         <option key={kind} value={kind}>
@@ -212,7 +219,11 @@ export default function EventEditor({
                 ) : (
                   <AmountField
                     key={event.kind}
-                    label={valueLabels[event.kind]}
+                    label={
+                      deposit && event.kind === "rate"
+                        ? "変更後の税引後年利"
+                        : valueLabels[event.kind]
+                    }
                     value={event.value}
                     annualRate={event.kind === "rate"}
                     unit={event.kind === "rate" ? "%" : "円"}

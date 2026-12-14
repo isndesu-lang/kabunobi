@@ -1,3 +1,4 @@
+import { isCash } from "./engine/portfolio";
 import { useEffect, useState, useRef } from "react";
 import type { Projection } from "./engine/results";
 import { readRate, readYen } from "./engine/planInputs";
@@ -166,11 +167,15 @@ export function Inflation({
   const valid = rate && rate.abs().lte(100);
   const [open, setOpen] = useState(Boolean(plan.inflation && !valid));
   return (
-    <details
-      open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary>物価上昇を考慮した金額</summary>
+    <details open={open}>
+      <summary
+        onClick={(e) => {
+          e.preventDefault();
+          setOpen((v) => !v);
+        }}
+      >
+        物価上昇を考慮した金額
+      </summary>
       <AmountField
         label="年平均インフレ率"
         unit="%"
@@ -204,7 +209,7 @@ export function GoalSolver({
   apply: (id: string, amount: number) => void;
 }) {
   const assets = plan.assets.filter(
-    (a) => a.account === "現金" || !a.fundingCashId,
+    (a) => isCash(a.account) || !a.fundingCashId,
   );
   const [id, setId] = useState("");
   const [month, setMonth] = useState("");

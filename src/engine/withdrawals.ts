@@ -2,6 +2,7 @@ import type { Decimal } from "decimal.js";
 import { InvestmentBalance } from "./basicPlan";
 import { Amount, zero } from "./monthly";
 import {
+  lastCalendarMonth,
   moneyError,
   rateError,
   readRate,
@@ -18,6 +19,7 @@ export interface Withdrawal {
   id: string;
   kind: "once" | "monthly" | "rate";
   startMonth: string;
+  afterPeriod?: boolean;
   endMonth: string;
   value: string;
   unit: TargetUnit;
@@ -87,18 +89,24 @@ export function prepareWithdrawals(
     if (!rule.id || ids.has(rule.id))
       return invalid("予定の識別番号を確認してください。");
     ids.add(rule.id);
-    const from = readYearMonth(rule.startMonth);
+    if (
+      rule.afterPeriod &&
+      (rule.kind === "once" || rule.endMonth || end === lastCalendarMonth)
+    )
+      return invalid("運用終了後の開始年月を設定できません。");
+    const from = rule.afterPeriod ? end + 1 : readYearMonth(rule.startMonth);
     const until =
       rule.kind === "once"
         ? from
         : rule.endMonth === ""
-          ? end
+          ? lastCalendarMonth
           : readYearMonth(rule.endMonth);
     if (
       from === null ||
       until === null ||
       from < start ||
-      until > end ||
+      (rule.kind !== "once" && !!rule.endMonth && until > end) ||
+      (!rule.afterPeriod && from > end) ||
       from > until
     )
       return invalid(
