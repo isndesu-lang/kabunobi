@@ -241,6 +241,71 @@ test("預金の税引後年利を月複利で反映し、内部振替で元本�
   expect(calculatePortfolio(p.period, p.assets, p).ok).toBe(false);
 });
 
+test("その他の税率は資産ごとの売却益に適用し、開始時・終了時・売却・延長で一致", () => {
+  const { p, a, w } = drawdown();
+  Object.assign(a, {
+    account: "その他",
+    category: "その他",
+    customCategory: "BTC",
+    taxPercent: "30",
+    initialYen: "2000000",
+    initialCostYen: "1000000",
+    monthlyYen: "0",
+  });
+  w.unit = "net";
+  w.value = "170000";
+  const r = run(decodeLibrary(JSON.stringify(newLibrary(p))).plans[0]!);
+  expect(r.openingAfterTax.toNumber()).toBe(1700000);
+  expect(r.afterTax.toNumber()).toBe(1700000);
+  expect(r.extension?.rows).toHaveLength(10);
+  expect(r.extension?.records[0]?.lines[0]?.tax.toNumber()).toBe(30000);
+  expect(r.extension?.rows[0]?.afterTax.toNumber()).toBe(1530000);
+  w.afterPeriod = false;
+  w.kind = "once";
+  const sold = run(p);
+  expect(sold.sold.toNumber()).toBe(200000);
+  expect(sold.tax.toNumber()).toBe(30000);
+  expect(sold.spent.toNumber()).toBe(170000);
+  expect(sold.afterTax.toNumber()).toBe(1530000);
+  w.unit = "gross";
+  w.value = "200000";
+  expect(run(p).tax.toNumber()).toBe(30000);
+  a.initialCostYen = "2500000";
+  expect(run(p).tax.toNumber()).toBe(0);
+});
+
+test("その他は0〜100％を個別に指定し、従来の分類だけの資産・NISAは保存時の口座設定を維持", () => {
+  const { p, a } = setup();
+  a.account = "その他";
+  a.category = "その他";
+  a.initialYen = "2000000";
+  a.initialCostYen = "1000000";
+  for (const invalid of [undefined, "", "-1", "100.1", "3.1234567", "NaN"]) {
+    a.taxPercent = invalid;
+    expect(calculatePortfolio(p.period, p.assets, p).ok).toBe(false);
+  }
+  for (const [rate, expected] of [
+    ["0", 2000000],
+    ["100", 1000000],
+    ["２０．５", 1795000],
+  ] as const) {
+    a.taxPercent = rate;
+    expect(run(p).afterTax.toNumber()).toBe(expected);
+  }
+  const prior = {
+    ...a,
+    id: "old",
+    account: "課税口座" as const,
+    taxPercent: undefined,
+  };
+  p.assets.push(prior, { ...prior, id: "nisa", account: "NISA成長投資枠" });
+  const r = run(decodeLibrary(JSON.stringify(newLibrary(p))).plans[0]!);
+  expect(r.assets.map((v) => v.afterTax.toNumber())).toEqual([
+    1795000, 1796850, 2000000,
+  ]);
+  expect(r.afterTax.toNumber()).toBe(5591850);
+});
+
 function drawdown() {
   const { p, a } = setup();
   a.monthlyYen = "7500";

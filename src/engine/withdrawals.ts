@@ -31,6 +31,7 @@ export interface SaleAccount {
   id: string;
   cash: boolean;
   taxable: boolean;
+  fixedTaxRate?: Decimal;
   holding: InvestmentBalance;
   basis: Decimal;
   floor: Decimal;
@@ -38,6 +39,9 @@ export interface SaleAccount {
   realized: Decimal;
   tax: Decimal;
   spent: Decimal;
+}
+export function accountTaxRate(account: SaleAccount, standardRate: Decimal) {
+  return account.taxable ? (account.fixedTaxRate ?? standardRate) : zero;
 }
 type Portion = { assetId: string; weight: Decimal };
 interface Instruction {
@@ -213,7 +217,7 @@ function execute(
     const sale = quoteSale(
       available,
       a.cash ? available : a.basis,
-      a.taxable ? rate : zero,
+      accountTaxRate(a, rate),
       requested,
       rule.unit,
     );

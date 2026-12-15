@@ -133,7 +133,12 @@ function validAsset(a: unknown) {
         "regular",
         "regular-taxable",
       ])) &&
-    optionalStrings(a, ["initialCostYen", "minimumYen", "fundingCashId"]) &&
+    optionalStrings(a, [
+      "initialCostYen",
+      "minimumYen",
+      "fundingCashId",
+      "taxPercent",
+    ]) &&
     (a.refillFrom === undefined ||
       (Array.isArray(a.refillFrom) &&
         a.refillFrom.every((id) => typeof id === "string"))) &&

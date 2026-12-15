@@ -314,9 +314,23 @@ export function TrendChart({
   );
 }
 
-export function Allocation({ result }: { result: Projection }) {
-  const [when, setWhen] = useState("end");
-  const [date, setDate] = useState("");
+export const defaultAllocation = {
+  open: false,
+  when: "end",
+  date: "",
+  byKind: false,
+};
+
+export function Allocation({
+  result,
+  display,
+  onDisplay,
+}: {
+  result: Projection;
+  display: typeof defaultAllocation;
+  onDisplay: (display: typeof defaultAllocation) => void;
+}) {
+  const { when, date, byKind } = display;
   const selectedMonth = result.rows.findIndex((r) => r.yearMonth === date);
   const index =
     when === "start"
@@ -324,7 +338,6 @@ export function Allocation({ result }: { result: Projection }) {
       : when === "month" && selectedMonth >= 0
         ? selectedMonth
         : result.rows.length - 1;
-  const [byKind, setByKind] = useState(false);
   const canGroup = result.assets.some((a) => !isCash(a.account) && a.category);
   const grouped = byKind && canGroup;
   const groups = useMemo(() => {
@@ -391,7 +404,7 @@ export function Allocation({ result }: { result: Projection }) {
         <select
           aria-label="構成比の時点"
           value={when}
-          onChange={(e) => setWhen(e.target.value)}
+          onChange={(e) => onDisplay({ ...display, when: e.target.value })}
         >
           <option value="start">開始時</option>
           <option value="month">年月指定</option>
@@ -403,7 +416,9 @@ export function Allocation({ result }: { result: Projection }) {
           <input
             type="checkbox"
             checked={grouped}
-            onChange={(e) => setByKind(e.target.checked)}
+            onChange={(e) =>
+              onDisplay({ ...display, byKind: e.target.checked })
+            }
           />
           種類別にまとめる
         </label>
@@ -414,7 +429,7 @@ export function Allocation({ result }: { result: Projection }) {
           min={result.rows[0]!.yearMonth}
           max={result.yearMonth}
           value={result.rows[index]!.yearMonth}
-          onChange={setDate}
+          onChange={(date) => onDisplay({ ...display, date })}
         />
       )}
       {total.isZero() ? (

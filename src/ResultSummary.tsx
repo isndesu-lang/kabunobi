@@ -13,17 +13,6 @@ function durationLabel(months: number) {
   const remainder = months % 12;
   return (years ? `${years}年` : "") + (remainder ? `${remainder}か月` : "");
 }
-function inMan(value: Decimal) {
-  if (value.lt(10000)) return null;
-  const n = value.div(10000);
-  return (
-    <small className="man-amount">
-      {n.isInteger() ? "" : "約"}
-      {n.toDecimalPlaces(1).toNumber().toLocaleString("ja-JP")}万円
-    </small>
-  );
-}
-
 function Gain({
   value,
   basis,
@@ -262,7 +251,6 @@ export function Summary({
             {amount}
             <span>円</span>
           </div>
-          {inMan(result.balance)}
         </div>
         {!same && (
           <div className="after-tax">
@@ -273,7 +261,6 @@ export function Summary({
               {netAmount}
               <span>円</span>
             </strong>
-            {inMan(result.afterTax)}
           </div>
         )}
       </div>

@@ -21,6 +21,7 @@ import {
 } from "./planInputs";
 import { liquidationTax, policyStartYear, saleTaxRate } from "./taxPolicy";
 import {
+  accountTaxRate,
   prepareWithdrawals,
   refillCash,
   runWithdrawals,
@@ -38,6 +39,7 @@ export const accounts = [
   "NISA成長投資枠",
   "現金",
   "預金",
+  "その他",
   "指定なし",
 ] as const;
 export const assetKinds = [
@@ -62,6 +64,7 @@ export type Asset = Pick<
   account: (typeof accounts)[number];
   category?: (typeof assetKinds)[number];
   customCategory?: string;
+  taxPercent?: string;
   events: readonly PlanEvent[];
   initialCostYen?: string;
   minimumYen?: string;
@@ -84,6 +87,7 @@ export type AssetErrors = Omit<BasicPlanErrors, "duration" | "startMonth"> & {
   minimumYen?: string;
   refillFrom?: string;
   account?: string;
+  taxPercent?: string;
   fundingCashId?: string;
 };
 export function isTaxable(account: Asset["account"]) {
@@ -206,6 +210,7 @@ interface AssetResult extends TaxTotals {
   account: Asset["account"];
   category?: Asset["category"];
   customCategory?: string;
+  taxPercent?: string;
   openingBalance: Decimal;
   balance: Decimal;
   principal: Decimal;
@@ -295,7 +300,7 @@ function assetSnapshot(
     tax: p.tax,
     spent: p.spent,
     afterTax: p.taxable
-      ? balance.minus(liquidationTax(balance, p.basis, rate))
+      ? balance.minus(liquidationTax(balance, p.basis, accountTaxRate(p, rate)))
       : balance,
   };
 }
@@ -468,6 +473,16 @@ export function calculatePortfolio(
     if (!asset.name.trim()) issues.name = "資産名を入力してください。";
     if (!accounts.includes(asset.account))
       issues.account = "口座区分を選んでください。";
+    const taxPercent =
+      asset.account === "その他" ? readRate(asset.taxPercent ?? "") : null;
+    if (
+      asset.account === "その他" &&
+      (!taxPercent || taxPercent.lt(0) || taxPercent.gt(100))
+    ) {
+      issues.taxPercent = asset.taxPercent?.trim()
+        ? "税率は0〜100％の範囲で、小数第6位まで入力してください。"
+        : "想定税率を入力してください。";
+    }
     const cash = isCash(asset.account);
     const bucket = nisaBucket(asset.account);
     const plan = prepareBasicPlan({ ...asset, ...period }, cash);
@@ -530,6 +545,7 @@ export function calculatePortfolio(
         cash,
         bucket,
         taxable: isTaxable(asset.account),
+        fixedTaxRate: taxPercent?.div(100),
         holding: new InvestmentBalance(plan),
         openingBalance: plan.initial,
         basis,
@@ -594,7 +610,11 @@ export function calculatePortfolio(
       sum.plus(
         p.taxable
           ? p.openingBalance.minus(
-              liquidationTax(p.openingBalance, p.basis, openingRate),
+              liquidationTax(
+                p.openingBalance,
+                p.basis,
+                accountTaxRate(p, openingRate),
+              ),
             )
           : p.openingBalance,
       ),
@@ -723,6 +743,7 @@ export function calculatePortfolio(
         account: p.asset.account,
         category: p.asset.category,
         customCategory: p.asset.customCategory,
+        taxPercent: p.asset.taxPercent,
         openingBalance: p.openingBalance,
         gain: row.balance.minus(p.basis).plus(p.realized),
         rows: p.rows,

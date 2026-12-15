@@ -431,21 +431,6 @@ select[aria-invalid="true"] {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.man-amount {
-  display: block;
-  font-size: 14px;
-  font-weight: 500;
-  color: #d2e4ed;
-}
-.workspace .balances .man-amount {
-  font-size: clamp(13px, 2.1cqw, 17px);
-}
-.shared-balance .man-amount {
-  text-align: center;
-}
-.print-report .man-amount {
-  color: var(--navy);
-}
 .sale-key {
   color: #b43d32;
 }
@@ -467,7 +452,7 @@ select[aria-invalid="true"] {
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
-  max-height: 360px;
+  max-height: min(360px, 60dvh);
   overflow: auto;
 }
 .timeline li {
@@ -553,15 +538,34 @@ select[aria-invalid="true"] {
   margin-top: 10px;
   --column: 48%;
 }
-.yearly[open] > summary {
+/* 表は見出しの下だけをスクロール。長い入力欄はページと一緒に移動する。 */
+.disclosure-scroll {
+  max-height: min(450px, 60dvh);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.disclosure-scroll > table:first-child {
+  margin-top: 0;
+}
+.disclosure-scroll .comparison thead th {
   position: sticky;
   top: 0;
-  z-index: 1;
+}
+details[open] > summary {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   background: white;
 }
-.yearly[open] {
-  max-height: 450px;
-  overflow: auto;
+details[open] details[open] > summary {
+  top: 44px;
+  z-index: 3;
+}
+details[open] :focus {
+  scroll-margin-top: 60px;
+}
+details[open] details[open] :focus {
+  scroll-margin-top: 104px;
 }
 .comparison {
   table-layout: fixed;
@@ -585,16 +589,6 @@ select[aria-invalid="true"] {
   }
   .comparison tr > * {
     padding: 8px 2px;
-  }
-  .workspace .balances:not(.shared-balance) .man-amount {
-    width: 100%;
-    text-align: right;
-  }
-  .workspace .balances .after-tax .man-amount {
-    text-align: left;
-  }
-  .workspace .balances.shared-balance .man-amount {
-    width: 100%;
   }
   .workspace .balances .after-tax {
     padding-bottom: 6px;
@@ -1796,6 +1790,12 @@ dd {
   vertical-align: middle;
   border-bottom: 1px solid var(--line);
 }
+.monthly-table thead,
+.plan-tools .comparison thead th {
+  position: sticky;
+  top: 44px;
+  z-index: 2;
+}
 .monthly-table th {
   color: #2a4150;
   font-size: 13px;
@@ -1899,7 +1899,7 @@ dd {
 .table-scroll {
   margin-top: 15px;
   overflow: auto;
-  max-height: 560px;
+  max-height: min(560px, 60dvh);
   border-radius: 4px;
   border: 1px solid var(--line);
   font-size: 14px;

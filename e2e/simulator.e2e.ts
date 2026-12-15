@@ -57,8 +57,74 @@ test("口座をまたいで同じ種類の資産をまとめられる", async ({
   );
   await page.getByLabel("資産の種類").last().selectOption("その他");
   await page.getByLabel("種類名", { exact: true }).fill("コモディティ");
+  await expect(page.getByLabel("口座区分").last()).toHaveValue("その他");
+  await page.getByLabel("想定税率（%）").fill("0");
+  await expect(page.getByLabel("種類別にまとめる")).toBeChecked();
+  await expect(groups.last()).toBeVisible();
   await expect(groups.last()).toContainText("コモディティ");
 });
+test("その他の税率と種類名を復元し、総資産は円表示だけにする", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const account = page.getByLabel("口座区分");
+  await account.selectOption("その他");
+  await page.getByLabel("種類名", { exact: true }).fill("BTC");
+  const tax = page.getByLabel("想定税率（%）");
+  await expect(tax).toHaveValue("");
+  await tax.fill("30");
+  await page.getByLabel("初期資産額（円）").fill("1000000");
+  await page.getByLabel("想定年利（%）").fill("10");
+  await expect(page.locator(".after-tax strong")).toHaveText("1,070,000円");
+  await expect(page.locator(".balances")).not.toContainText("万円");
+  await saved(page);
+  await page.reload();
+  await expect(tax).toHaveValue("30");
+  await expect(page.getByLabel("種類名", { exact: true })).toHaveValue("BTC");
+  await tax.fill("101");
+  await expect(page.getByText(/税率は0〜100/).first()).toBeVisible();
+  await tax.fill("0");
+  await expect(page.locator(".total-value")).toHaveText("1,100,000円");
+  await expect(page.locator(".after-tax")).toHaveCount(0);
+  await account.selectOption("課税口座");
+  await expect(tax).toHaveCount(0);
+  await expect(page.locator(".after-tax strong")).toHaveText("1,079,685円");
+});
+
+test("年ごとの表を下まで送っても列名と見出しが残り、▼で閉じられる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await click(page, "毎月3万円・年5％・20年で試す");
+  await page.getByLabel("口座区分").selectOption("NISAつみたて投資枠");
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    const head = page.locator(".yearly > summary");
+    await head.click();
+    const body = page.locator(".yearly .disclosure-scroll");
+    await expect(body).toBeVisible();
+    await head.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    const oldTop = (await head.boundingBox())!.y;
+    const test = await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      const top = el.getBoundingClientRect().top;
+      const row = el
+        .querySelector("table:last-of-type thead th")!
+        .getBoundingClientRect();
+      return {
+        moved: el.scrollTop > 0,
+        sticky: Math.abs(row.top - top) < 2,
+        noOverflow: document.documentElement.scrollWidth <= innerWidth,
+      };
+    });
+    expect(test).toEqual({ moved: true, sticky: true, noOverflow: true });
+    const box = (await head.boundingBox())!;
+    expect(box.y).toBeCloseTo(oldTop, 0);
+    await head.click({ position: { x: box.width - 10, y: box.height / 2 } });
+    await expect(body).not.toBeVisible();
+  }
+});
+
 test("スマホで見出し右端を押すと入力エラーや再描画後も閉じたままになる", async ({
   page,
 }) => {

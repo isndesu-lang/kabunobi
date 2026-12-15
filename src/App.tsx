@@ -6,6 +6,7 @@ import WithdrawalEditor from "./WithdrawalEditor";
 import SettlementDetails, { PolicyDetails } from "./SettlementDetails";
 import ProjectionChart, {
   Allocation,
+  defaultAllocation,
   GoalCard,
   TrendChart,
 } from "./ProjectionChart";
@@ -350,6 +351,8 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     );
   }
   // 入力中に試算が一時的に非表示になっても、見ていた明細に戻す。
+  // 税率などの入力途中で結果を再表示しても集計方法を保つ。
+  const [allocation, setAllocation] = useState(defaultAllocation);
   const [monthly, setMonthly] = useState<MonthlyDisplay>({
     open: false,
     year: 1,
@@ -528,6 +531,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       annualPercent: source.annualPercent,
       category: source.category,
       customCategory: source.customCategory,
+      taxPercent: source.taxPercent,
       fundingCashId: source.fundingCashId,
       overflow:
         bonus && policy.startsWith("growth")
@@ -571,6 +575,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     setNet(false);
     setRange({ from: "", until: "" });
     setMonthly({ open: false, year: 1, view: "balance" });
+    setAllocation(defaultAllocation);
 
     setEditingAsset(null);
     window.scrollTo({ top: 0 });
@@ -1053,9 +1058,23 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                   {!firstStep && (
                     <div className="more-details">
                       {result.assets.length > 1 && (
-                        <details>
-                          <summary>資産構成比</summary>
-                          <Allocation result={result} />
+                        <details open={allocation.open}>
+                          <summary
+                            onClick={(e) => {
+                              e.preventDefault();
+                              setAllocation((prev) => ({
+                                ...prev,
+                                open: !prev.open,
+                              }));
+                            }}
+                          >
+                            資産構成比
+                          </summary>
+                          <Allocation
+                            result={result}
+                            display={allocation}
+                            onDisplay={setAllocation}
+                          />
                         </details>
                       )}
                       <AssetComparison result={result} />

@@ -139,8 +139,14 @@ export default function PrintReport({
               <th>
                 {a.name}
                 <small>
-                  {!isCash(a.account) && a.category && categoryName(a) + "・"}
-                  {a.account}
+                  {a.account === "その他"
+                    ? (categoryName(a) ?? "その他") +
+                      "・税率" +
+                      a.taxPercent +
+                      "%"
+                    : (!isCash(a.account) && a.category
+                        ? categoryName(a) + "・"
+                        : "") + a.account}
                 </small>
               </th>
               <td>{amount(a.initialYen.trim() || "0")}</td>

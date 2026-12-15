@@ -96,7 +96,12 @@ export function AssetList({
           >
             <span>
               {a.name || "名前未入力"}
-              <small>{a.account}</small>
+              <small>
+                {a.account === "その他"
+                  ? (a.customCategory?.trim() || "その他") +
+                    (a.taxPercent ? "・税率" + a.taxPercent + "%" : "")
+                  : a.account}
+              </small>
               {errors?.has(a.id) && <small className="error">入力を確認</small>}
             </span>
             <span>
@@ -165,6 +170,30 @@ export default function AssetEditor({
     </div>
   );
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const custom = asset.account === "その他";
+  function chooseOther() {
+    onEdit({
+      account: "その他",
+      category: "その他",
+      taxPercent: asset.taxPercent ?? "",
+    });
+    requestAnimationFrame(() =>
+      document.getElementById(asset.id + "-custom-kind")?.focus(),
+    );
+  }
+  const kindName = (
+    <label className="account-row">
+      種類名
+      <input
+        type="text"
+        id={asset.id + "-custom-kind"}
+        maxLength={24}
+        placeholder="例　BTC"
+        value={asset.customCategory ?? ""}
+        onChange={(e) => onEdit({ customCategory: e.target.value })}
+      />
+    </label>
+  );
 
   const nameField = (
     <>
@@ -193,16 +222,19 @@ export default function AssetEditor({
         )}
       </div>
       {errors?.name && <p className="error">{errors.name}</p>}
-      {!cash && (
+      {!cash && !custom && (
         <label className="account-row">
           資産の種類
           <select
             aria-label="資産の種類"
             value={asset.category ?? ""}
             onChange={(e) =>
-              onEdit({
-                category: (e.target.value || undefined) as Asset["category"],
-              })
+              e.target.value === "その他"
+                ? chooseOther()
+                : onEdit({
+                    category: (e.target.value ||
+                      undefined) as Asset["category"],
+                  })
             }
           >
             <option value="">指定なし</option>
@@ -212,23 +244,20 @@ export default function AssetEditor({
           </select>
         </label>
       )}
-      {!cash && asset.category === "その他" && (
-        <label className="account-row">
-          種類名
-          <input
-            type="text"
-            maxLength={24}
-            placeholder="例　金"
-            value={asset.customCategory ?? ""}
-            onChange={(e) => onEdit({ customCategory: e.target.value })}
-          />
-        </label>
+      {!cash && !custom && asset.category === "その他" && (
+        <>
+          {kindName}
+          <p className="hint">
+            保存時の口座区分（{asset.account}）で計算しています。
+          </p>
+          <button type="button" className="text-button" onClick={chooseOther}>
+            「その他」に切り替えて税率を指定
+          </button>
+        </>
       )}
-      {!cash && asset.category && (
+      {!cash && !custom && asset.category && asset.category !== "その他" && (
         <p className="hint">
-          {asset.category === "その他"
-            ? "種類名は集計用です。税額は選んだ口座区分で計算します。"
-            : "分配金や為替変動を含めた円ベースの年利を入力してください。"}
+          分配金や為替変動を含めた円ベースの年利を入力してください。
         </p>
       )}
     </>
@@ -271,21 +300,43 @@ export default function AssetEditor({
           value={asset.account}
           onChange={(e) => {
             const account = e.target.value as Asset["account"];
-            onEdit(
-              isCash(account) ? { account, annualPercent: "0" } : { account },
-            );
+            if (account === "その他") return chooseOther();
+            onEdit({
+              account,
+              ...(isCash(account) ? { annualPercent: "0" } : {}),
+              ...(custom ? { category: undefined, taxPercent: undefined } : {}),
+            });
           }}
         >
           {accounts
             .filter((a) => a !== "指定なし" || asset.account === a)
             .map((account) => (
               <option key={account} value={account}>
-                {account === "指定なし" ? "指定なし（課税扱い）" : account}
+                {account === "その他"
+                  ? "その他（税率を指定）"
+                  : account === "指定なし"
+                    ? "指定なし（課税扱い）"
+                    : account}
               </option>
             ))}
         </select>
       </label>
       {errors?.account && <p className="error">{errors.account}</p>}
+      {custom && (
+        <>
+          {kindName}
+          <AmountField
+            label="想定税率"
+            unit="%"
+            value={asset.taxPercent ?? ""}
+            error={errors?.taxPercent}
+            onChange={(taxPercent) => onEdit({ taxPercent })}
+          />
+          <p className="hint">
+            売却益にだけ適用。税引後の年利を使う場合は0％。
+          </p>
+        </>
+      )}
       {startField}
       <AmountField
         label="初期資産額"

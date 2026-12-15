@@ -14,18 +14,24 @@ function PurchaseSummary({
   index: number;
 }) {
   const limits = result.nisa[index]!;
-  const bought = { regular: zero, growth: zero, taxable: zero };
+  const bought = { regular: zero, growth: zero, taxable: zero, other: zero };
   for (const asset of result.assets) {
     if (isCash(asset.account)) continue;
     const row = asset.rows[index]!;
-    const key = nisaBucket(asset.account) ?? "taxable";
+    const key =
+      asset.account === "その他"
+        ? "other"
+        : (nisaBucket(asset.account) ?? "taxable");
     bought[key] = bought[key].plus(row.contribution).plus(row.lumpSum);
   }
   const skipped = result.nisaAdjustments.reduce(
     (sum, a) => (a.yearMonth === limits.yearMonth ? sum.plus(a.skipped) : sum),
     zero,
   );
-  const total = bought.regular.plus(bought.growth).plus(bought.taxable);
+  const total = bought.regular
+    .plus(bought.growth)
+    .plus(bought.taxable)
+    .plus(bought.other);
   const annual = [
     [
       "つみたて枠",
@@ -63,6 +69,13 @@ function PurchaseSummary({
               </td>
             </tr>
           ))}
+          {bought.other.gt(0) && (
+            <tr>
+              <th scope="row">その他</th>
+              <td>{yen(bought.other)}</td>
+              <td>—</td>
+            </tr>
+          )}
           {bought.taxable.gt(0) && (
             <tr>
               <th scope="row">課税口座</th>
@@ -289,7 +302,10 @@ export function PolicyDetails() {
         課税口座では、売った割合に応じて購入金額を分け、利益にだけ課税します。NISAの売却益は非課税です。売った分の購入金額は、翌年から非課税保有限度額として再利用できます。
       </p>
       <p>
-        2026年12月12日に確認した制度では、譲渡益の税率は2047年まで20.315%、2048年以降は防衛特別所得税が続く前提で20.15%です。成人向けの2024年以降のNISAを対象とします。
+        「その他」は入力した想定税率を売却益に適用します。年ごとの所得に応じた税率の変化は含みません。
+      </p>
+      <p>
+        2026年12月12日に確認した制度では、課税口座の譲渡益の税率は2047年まで20.315%、2048年以降は防衛特別所得税が続く前提で20.15%です。成人向けの2024年以降のNISAを対象とします。
       </p>
       <p>
         税額は円未満を保って計算し、表示時に四捨五入します。配当・外国税・損益通算・繰越控除や証券会社ごとの端数処理は対象外です。

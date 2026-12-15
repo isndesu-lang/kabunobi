@@ -36,59 +36,68 @@ export function Yearly({
         年ごとの推移{result.nisa.length > 0 && !asset && "・NISA使用額"}
       </summary>
       {open && (
-        <table className="comparison">
-          <thead>
-            <tr>
-              <th>年月</th>
-              <th>元本</th>
-              <th>税引前</th>
-              <th>税引後</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ends.map((row) => (
-              <tr key={row.month}>
-                <th>{row.yearMonth}</th>
-                <td>{yen(row.principal)}</td>
-                <td>{yen(row.balance)}</td>
-                <td>{yen(row.afterTax)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {open && !asset && result.nisa.length > 0 && (
-        <>
-          <h4>NISAの年間使用額</h4>
+        <div
+          className="disclosure-scroll"
+          role="region"
+          tabIndex={0}
+          aria-label="年ごとの推移の表"
+        >
           <table className="comparison">
             <thead>
               <tr>
-                <th>年</th>
-                <th>つみたて枠</th>
-                <th>成長枠</th>
+                <th>年月</th>
+                <th>元本</th>
+                <th>税引前</th>
+                <th>税引後</th>
               </tr>
             </thead>
             <tbody>
-              {ends.map((r) => {
-                const n = result.nisa[r.month - 1]!;
-                return (
-                  <tr key={r.month}>
-                    <th>{r.yearMonth.slice(0, 4)}年</th>
-                    <td>
-                      {yen(nisaLimits.annual.regular.minus(n.regularAnnual))}
-                    </td>
-                    <td>
-                      {yen(nisaLimits.annual.growth.minus(n.growthAnnual))}
-                    </td>
-                  </tr>
-                );
-              })}
+              {ends.map((row) => (
+                <tr key={row.month}>
+                  <th>{row.yearMonth}</th>
+                  <td>{yen(row.principal)}</td>
+                  <td>{yen(row.balance)}</td>
+                  <td>{yen(row.afterTax)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
-          <p className="hint">
-            開始前の年内購入分を含み、最終年は運用終了月までです。
-          </p>
-        </>
+          {!asset && result.nisa.length > 0 && (
+            <>
+              <h4>NISAの年間使用額</h4>
+              <table className="comparison">
+                <thead>
+                  <tr>
+                    <th>年</th>
+                    <th>つみたて枠</th>
+                    <th>成長枠</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ends.map((r) => {
+                    const n = result.nisa[r.month - 1]!;
+                    return (
+                      <tr key={r.month}>
+                        <th>{r.yearMonth.slice(0, 4)}年</th>
+                        <td>
+                          {yen(
+                            nisaLimits.annual.regular.minus(n.regularAnnual),
+                          )}
+                        </td>
+                        <td>
+                          {yen(nisaLimits.annual.growth.minus(n.growthAnnual))}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="hint">
+                開始前の年内購入分を含み、最終年は運用終了月までです。
+              </p>
+            </>
+          )}
+        </div>
       )}
     </details>
   );
@@ -123,37 +132,44 @@ export function AssetComparison({ result }: { result: Projection }) {
   return (
     <details>
       <summary>資産ごとの評価額と損益</summary>
-      <table className="comparison">
-        <thead>
-          <tr>
-            <th>運用終了時</th>
-            <th>
-              評価額
-              <br />
-              （税引前）
-            </th>
-            <th>
-              運用損益
-              <br />
-              （税引前）
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.assets.map((a) => (
-            <tr key={a.id}>
+      <div
+        className="disclosure-scroll"
+        role="region"
+        tabIndex={0}
+        aria-label="資産ごとの評価額と損益の表"
+      >
+        <table className="comparison">
+          <thead>
+            <tr>
+              <th>運用終了時</th>
               <th>
-                {a.name}
-                <small>{a.account}</small>
+                評価額
+                <br />
+                （税引前）
               </th>
-              <td>{yen(a.balance)}</td>
-              <td className={a.gain.lt(0) ? "loss" : undefined}>
-                {yen(a.gain)}
-              </td>
+              <th>
+                運用損益
+                <br />
+                （税引前）
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {result.assets.map((a) => (
+              <tr key={a.id}>
+                <th>
+                  {a.name}
+                  <small>{a.account}</small>
+                </th>
+                <td>{yen(a.balance)}</td>
+                <td className={a.gain.lt(0) ? "loss" : undefined}>
+                  {yen(a.gain)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </details>
   );
 }
