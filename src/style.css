@@ -580,6 +580,18 @@ details[open] details[open] :focus {
   box-shadow: none;
   font-size: inherit;
 }
+.yearly .comparison {
+  table-layout: auto;
+}
+.yearly .comparison tr > * {
+  white-space: nowrap;
+  min-width: 0;
+  padding-inline: 5px;
+}
+.yearly .comparison tr > :first-child {
+  padding-left: 0;
+  box-shadow: 1px 0 var(--line);
+}
 .yearly h4 {
   margin-top: 12px;
 }
@@ -1294,6 +1306,7 @@ summary:hover {
   color: #204e61;
 }
 .count {
+  white-space: nowrap;
   font-size: 13px;
   line-height: 1.6;
   background: #e1eef2;

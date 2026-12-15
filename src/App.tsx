@@ -757,6 +757,21 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       <main
         className="page-width"
         onBlur={store.endFieldEdit}
+        onClickCapture={(e) => {
+          // 固定見出しを閉じて元の位置が画面外に戻ったときだけ、見出しを表示する。
+          if (!(e.target instanceof Element)) return;
+          const heading = e.target.closest("details[open] > summary");
+          if (!heading) return;
+          requestAnimationFrame(() => {
+            if (
+              heading.isConnected &&
+              !heading.parentElement?.hasAttribute("open") &&
+              heading.getBoundingClientRect().top < 0
+            ) {
+              heading.scrollIntoView({ block: "nearest", behavior: "instant" });
+            }
+          });
+        }}
         onPointerDownCapture={(e) => {
           // 入力を離れた瞬間にエラー行が増えても、押し始めた見出しでクリックを受け取る。
           if (

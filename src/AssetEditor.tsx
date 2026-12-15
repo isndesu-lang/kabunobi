@@ -304,7 +304,8 @@ export default function AssetEditor({
             onEdit({
               account,
               ...(isCash(account) ? { annualPercent: "0" } : {}),
-              ...(custom ? { category: undefined, taxPercent: undefined } : {}),
+              // 「その他」に戻したときのために税率は残す。ほかの口座の試算には使わない。
+              ...(custom ? { category: undefined } : {}),
             });
           }}
         >

@@ -81,6 +81,11 @@ test("その他の税率と種類名を復元し、総資産は円表示だけ�
   await page.reload();
   await expect(tax).toHaveValue("30");
   await expect(page.getByLabel("種類名", { exact: true })).toHaveValue("BTC");
+  await account.selectOption("課税口座");
+  await expect(page.locator(".after-tax strong")).toHaveText("1,079,685円");
+  await account.selectOption("その他");
+  await expect(tax).toHaveValue("30");
+  await expect(page.locator(".after-tax strong")).toHaveText("1,070,000円");
   await tax.fill("101");
   await expect(page.getByText(/税率は0〜100/).first()).toBeVisible();
   await tax.fill("0");
@@ -123,6 +128,97 @@ test("年ごとの表を下まで送っても列名と見出しが残り、▼�
     await head.click({ position: { x: box.width - 10, y: box.height / 2 } });
     await expect(body).not.toBeVisible();
   }
+});
+
+test("320pxの年次表では金額を折り返さず、年月を残して表だけを横に送れる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  await page.goto("/");
+  await month(page, "運用開始", "2027", "1");
+  await page.getByLabel("口座区分").selectOption("その他");
+  await page.getByLabel("想定税率（%）").fill("30");
+  await page.getByLabel("初期資産額（円）").fill("1000000000");
+  await page.getByLabel("毎月の積立額（円）").fill("30000");
+  await page.getByLabel("想定年利（%）").fill("5");
+  await page.getByLabel("運用期間の年").fill("40");
+  await page.locator(".yearly > summary").click();
+  const table = page.locator(".yearly .disclosure-scroll");
+  await expect(table.locator("tbody tr").last()).toContainText(
+    "7,084,464,450円",
+  );
+  const layout = await table.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    const row = el.querySelector("tbody tr:last-child")!;
+    const first = row.querySelector("th")!;
+    const left = first.getBoundingClientRect().left;
+    el.scrollLeft = el.scrollWidth;
+    const amountFits = [...row.querySelectorAll("td")].every((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return (
+        range.getClientRects().length === 1 &&
+        cell.scrollWidth <= cell.clientWidth + 1
+      );
+    });
+    return {
+      amountFits,
+      datePinned: Math.abs(first.getBoundingClientRect().left - left) < 1,
+      lastVisible:
+        row.lastElementChild!.getBoundingClientRect().right <=
+        el.getBoundingClientRect().right + 1,
+      pageFits: document.documentElement.scrollWidth <= innerWidth,
+    };
+  });
+  expect(layout).toEqual({
+    amountFits: true,
+    datePinned: true,
+    lastVisible: true,
+    pageFits: true,
+  });
+});
+
+test.describe("スマホの予定欄", () => {
+  test.use({ hasTouch: true });
+  test("ボーナスを3件追加し末尾から閉じても見出しが画面内に残る", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 820 });
+    await page.goto("/");
+    await month(page, "運用開始", "2027", "1");
+    await page.getByLabel("毎月の積立額（円）").fill("30000");
+    await page.getByLabel("口座区分").selectOption("NISAつみたて投資枠");
+    await page.locator(".nisa-details > summary").tap();
+    for (let i = 0; i < 3; i++) {
+      await click(page, "ボーナス月に成長枠で一括投資");
+      await page
+        .getByLabel("適用月", { exact: true })
+        .last()
+        .selectOption(String(4 + i));
+      await page
+        .getByLabel("一括投資額（円）")
+        .last()
+        .fill(String(10000 * (1 + i)));
+    }
+    const head = page
+      .locator(".asset-events > summary")
+      .filter({ hasText: "条件変更・積立停止" });
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 820 });
+      await page
+        .locator(".add-event")
+        .evaluate((el) => el.scrollIntoView({ block: "end" }));
+      const box = (await head.boundingBox())!;
+      expect(box.y).toBeCloseTo(0, 0);
+      await page.touchscreen.tap(
+        box.x + box.width - 10,
+        box.y + box.height / 2,
+      );
+      await expect(page.locator(".plan-event").first()).toBeHidden();
+      await expect(head).toBeInViewport({ ratio: 0.98 });
+      if (width === 320) await head.tap();
+    }
+  });
 });
 
 test("スマホで見出し右端を押すと入力エラーや再描画後も閉じたままになる", async ({
