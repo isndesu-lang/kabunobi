@@ -10,6 +10,8 @@ import {
 import { yen } from "./settlementDisplay";
 
 export type TimelineItem = {
+  withdrawal?: boolean;
+  automatic?: boolean;
   month: string;
   name: string;
   ids: string[];
@@ -60,7 +62,8 @@ export function timeline(plan: Plan) {
             month: next,
             name,
             ids,
-            label: "積立再開（休止前の設定）",
+            automatic: true,
+            label: "自動で積立再開（休止前の設定）",
           });
       }
     }
@@ -76,6 +79,7 @@ export function timeline(plan: Plan) {
       (r.kind === "rate" ? "年" + r.value + "%" : money(r.value)) +
       (r.unit === "net" ? "（手取り）" : "");
     items.push({
+      withdrawal: true,
       month:
         r.afterPeriod && end !== null ? toYearMonth(end + 1) : r.startMonth,
       ids,
@@ -83,7 +87,13 @@ export function timeline(plan: Plan) {
       label,
     });
     if (r.kind !== "once" && r.endMonth)
-      items.push({ month: r.endMonth, ids, name, label: "取り崩し最終月" });
+      items.push({
+        withdrawal: true,
+        month: r.endMonth,
+        ids,
+        name,
+        label: "取り崩し最終月",
+      });
   }
   return items.sort((a, b) => a.month.localeCompare(b.month));
 }

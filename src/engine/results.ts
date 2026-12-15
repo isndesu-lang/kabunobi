@@ -3,6 +3,7 @@ import type { PortfolioResult } from "./portfolio";
 
 export type Projection = Extract<PortfolioResult, { ok: true }>;
 export interface Goal {
+  month?: string;
   yen: string;
   basis: "afterTax" | "balance";
 }

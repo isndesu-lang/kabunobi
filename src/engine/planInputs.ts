@@ -7,6 +7,13 @@ export function moneyError(value: string, positive = false) {
   const text = normalize(value);
   if (!value.trim()) return "金額が未入力です。";
   if (text.startsWith("-")) return "金額にマイナスは使えません。";
+  const man = /^(\d{1,9}(?:\.\d{1,4})?)万(?:円)?$/.exec(text);
+  if (man) {
+    const amount = new Amount(man[1]!).times(10000);
+    if (amount.lte("1e12"))
+      return "円単位で「" + amount.toFixed(0) + "」と入力してください。";
+    return "金額が1兆円を超えています。";
+  }
   if (!yenPattern.test(text)) return "金額は円単位の整数です。";
   if (positive && /^0+$/.test(text.replaceAll(",", "")))
     return "金額は1円以上です。";

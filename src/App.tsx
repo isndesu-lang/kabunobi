@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Decimal } from "decimal.js";
-import EditorRow, { amountLabel } from "./EditorRow";
-import AssetEditor, { ContributionTotal } from "./AssetEditor";
+import AssetEditor, { AssetList, ContributionTotal } from "./AssetEditor";
 import NisaOpeningEditor from "./NisaOpeningEditor";
 import WithdrawalEditor from "./WithdrawalEditor";
 import SettlementDetails, { PolicyDetails } from "./SettlementDetails";
@@ -39,6 +38,7 @@ import YearMonthField from "./YearMonthField";
 
 import type { Projection } from "./engine/results";
 import { timeline } from "./insights";
+import { monthlyWithdrawals } from "./withdrawalDisplay";
 import {
   AssetComparison,
   Calendar,
@@ -50,24 +50,44 @@ import {
 type MonthlyDisplay = {
   open: boolean;
   year: number;
-  view: "balance" | "cost" | "payments";
+  view: "balance" | "cost" | "payments" | "withdrawals";
+  withdrawalYear?: string;
 };
 
 function MonthlyTable({
+  result,
+  assetId,
   rows,
   display,
   onDisplay,
 }: {
+  result: Projection;
+  assetId?: string;
   rows: (TotalRow & { annualPercent?: Decimal })[];
   display: MonthlyDisplay;
   onDisplay: (patch: Partial<MonthlyDisplay>) => void;
 }) {
   const withRate = rows[0]?.annualPercent !== undefined;
-  const { view, year: selectedYear, open } = display;
+  const { year: selectedYear, open } = display;
+  const withdrawals = useMemo(
+    () => (open ? monthlyWithdrawals(result, assetId) : []),
+    [result, assetId, open],
+  );
+  const view =
+    display.view === "withdrawals" && !withdrawals.length
+      ? "balance"
+      : display.view;
+  const years = [...new Set(withdrawals.map((r) => r.year))];
+  const selected =
+    display.withdrawalYear && years.includes(display.withdrawalYear)
+      ? display.withdrawalYear
+      : years[0];
+  const outflows = withdrawals.filter((r) => r.year === selected);
   const views = [
     ["balance", "評価額"],
     ["cost", "元本・税額"],
     ["payments", withRate ? "入金・年利" : "入金"],
+    ["withdrawals", "取り崩し"],
   ] as const;
   const yearCount = Math.ceil(rows.length / 12);
   const year = Math.min(selectedYear, yearCount);
@@ -83,7 +103,22 @@ function MonthlyTable({
         月ごとの明細を見る
       </summary>
       <div className="monthly-options">
-        {yearCount > 1 && (
+        {view === "withdrawals" && years.length > 1 && (
+          <label className="year-select">
+            取り崩し年
+            <select
+              value={selected}
+              onChange={(e) => onDisplay({ withdrawalYear: e.target.value })}
+            >
+              {years.map((y) => (
+                <option key={y} value={y}>
+                  {y}年
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {view !== "withdrawals" && yearCount > 1 && (
           <label className="year-select">
             表示する年
             <select
@@ -101,20 +136,25 @@ function MonthlyTable({
           </label>
         )}
         <div
-          className="segments monthly-switch"
+          className={
+            "segments monthly-switch" +
+            (withdrawals.length ? " with-withdrawals" : "")
+          }
           role="group"
           aria-label="明細の表示項目"
         >
-          {views.map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={view === key}
-              onClick={() => onDisplay({ view: key })}
-            >
-              {label}
-            </button>
-          ))}
+          {views
+            .filter(([key]) => key !== "withdrawals" || withdrawals.length)
+            .map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={view === key}
+                onClick={() => onDisplay({ view: key })}
+              >
+                {label}
+              </button>
+            ))}
         </div>
       </div>
       <div
@@ -123,56 +163,89 @@ function MonthlyTable({
         aria-label="月次明細"
         data-view={view}
       >
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">年月</th>
-              {withRate && (
-                <th scope="col" className="payments">
-                  年利
-                </th>
-              )}
-              <th scope="col" className="payments">
-                積立額
-              </th>
-              <th scope="col" className="payments">
-                一括投資
-              </th>
-              <th scope="col" className="cost">
-                累計投資元本
-              </th>
-              <th scope="col" className="balance">
-                月末評価額<small>税引前</small>
-              </th>
-              <th scope="col" className="balance">
-                月末評価額<small>税引後</small>
-              </th>
-              <th scope="col" className="cost">
-                累計納税額
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((row) => (
-              <tr key={row.yearMonth}>
-                <th scope="row">
-                  <time dateTime={row.yearMonth}>{row.yearMonth}</time>
-                </th>
+        {view === "withdrawals" ? (
+          <>
+            {outflows.some((r) => r.month > result.yearMonth) && (
+              <p className="hint">
+                {result.yearMonth}の運用終了後は積立なし・年利0％です。
+              </p>
+            )}
+            {outflows.some((r) => r.transfer) && (
+              <p className="hint">手取りには現金・預金に移した分も含みます。</p>
+            )}
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">年月</th>
+                  <th scope="col">売却・出金</th>
+                  <th scope="col">税額</th>
+                  <th scope="col">手取り</th>
+                </tr>
+              </thead>
+              <tbody>
+                {outflows.map((r) => (
+                  <tr key={r.month}>
+                    <th scope="row">{r.month}</th>
+                    <td>{yen(r.gross)}</td>
+                    <td>{yen(r.tax)}</td>
+                    <td className="net-paid">{yen(r.net)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">年月</th>
                 {withRate && (
-                  <td className="payments">
-                    {row.annualPercent && formatRate(row.annualPercent)}%
-                  </td>
+                  <th scope="col" className="payments">
+                    年利
+                  </th>
                 )}
-                <td className="payments">{yen(row.contribution)}</td>
-                <td className="payments">{yen(row.lumpSum)}</td>
-                <td className="cost">{yen(row.principal)}</td>
-                <td className="balance">{yen(row.balance)}</td>
-                <td className="balance">{yen(row.afterTax)}</td>
-                <td className="cost">{yen(row.tax)}</td>
+                <th scope="col" className="payments">
+                  積立額
+                </th>
+                <th scope="col" className="payments">
+                  一括投資
+                </th>
+                <th scope="col" className="cost">
+                  累計投資元本
+                </th>
+                <th scope="col" className="balance">
+                  月末評価額<small>税引前</small>
+                </th>
+                <th scope="col" className="balance">
+                  月末評価額<small>税引後</small>
+                </th>
+                <th scope="col" className="cost">
+                  累計納税額
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {visible.map((row) => (
+                <tr key={row.yearMonth}>
+                  <th scope="row">
+                    <time dateTime={row.yearMonth}>{row.yearMonth}</time>
+                  </th>
+                  {withRate && (
+                    <td className="payments">
+                      {row.annualPercent && formatRate(row.annualPercent)}%
+                    </td>
+                  )}
+                  <td className="payments">{yen(row.contribution)}</td>
+                  <td className="payments">{yen(row.lumpSum)}</td>
+                  <td className="cost">{yen(row.principal)}</td>
+                  <td className="balance">{yen(row.balance)}</td>
+                  <td className="balance">{yen(row.afterTax)}</td>
+                  <td className="cost">{yen(row.tax)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </details>
   );
@@ -265,7 +338,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
     store.edit((p) => ({ ...p, assets: f(p.assets) }));
   }
   const [detailId, setDetailId] = useState("");
-  const [net, setNet] = useState(false);
+  const [net, setNet] = useState(!!goal.yen && goal.basis === "afterTax");
   const [transactionMonth, setTransactionMonth] = useState("");
   function showTransactions(month: string) {
     setTransactionMonth(month);
@@ -454,6 +527,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
       account: bonus ? "NISA成長投資枠" : source.account,
       annualPercent: source.annualPercent,
       category: source.category,
+      customCategory: source.customCategory,
       fundingCashId: source.fundingCashId,
       overflow:
         bonus && policy.startsWith("growth")
@@ -566,14 +640,15 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
           {durationError}
         </p>
       ) : null}
-
-      <YearMonthField
-        label="運用開始年月"
-        value={input.startMonth}
-        onChange={(v) => update("startMonth", v)}
-        error={errors.startMonth}
-      />
     </>
+  );
+  const startField = (
+    <YearMonthField
+      label="運用開始年月"
+      value={input.startMonth}
+      onChange={(v) => update("startMonth", v)}
+      error={errors.startMonth}
+    />
   );
   const timingFields = (
     <>
@@ -608,6 +683,13 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
           : "購入の翌月から運用します。"}
       </p>
     </>
+  );
+  const openingFields = hasNisa && (
+    <NisaOpeningEditor
+      january={input.startMonth.endsWith("-01")}
+      value={nisaOpening}
+      onChange={(value) => store.edit((p) => ({ ...p, nisaOpening: value }))}
+    />
   );
   function nisaOptions(asset: Asset) {
     const bucket = nisaBucket(asset.account);
@@ -735,7 +817,9 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                   {backToResults}
                 </div>
                 {periodFields}
+                {startField}
                 {timingFields}
+                {openingFields}
               </section>
             )}
             <section className="panel assets" aria-labelledby="assets-heading">
@@ -745,38 +829,30 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                 </h2>
                 {single ? backToResults : addButton}
               </div>
-              {!single && <ContributionTotal assets={assets} />}
+              {!single && (
+                <>
+                  <ContributionTotal assets={assets} />
+                  <AssetList
+                    assets={display}
+                    active={activeAsset}
+                    errors={result.ok ? undefined : result.errors}
+                    select={setEditingAsset}
+                  />
+                </>
+              )}
               {display.map((asset, index) => (
-                <EditorRow
+                <div
+                  id={"asset-editor-" + index}
                   key={asset.id}
-                  single={assets.length === 1}
-                  open={asset.id === activeAsset}
-                  toggle={() =>
-                    setEditingAsset(activeAsset === asset.id ? "" : asset.id)
-                  }
-                  invalid={!result.ok && result.errors.has(asset.id)}
-                  title={
-                    <>
-                      {asset.name || "名前未入力"}・{asset.account}
-                    </>
-                  }
-                  detail={
-                    amountLabel(asset.initialYen) +
-                    " ／ 毎月" +
-                    amountLabel(asset.monthlyYen) +
-                    (asset.account === "現金"
-                      ? ""
-                      : " ／ 年" + (asset.annualPercent || "―") + "%") +
-                    (asset.events.length
-                      ? " ／ 予定" + asset.events.length + "件"
-                      : "")
-                  }
+                  hidden={!single && activeAsset !== asset.id}
                 >
                   <AssetEditor
                     asset={asset}
                     periodFields={single ? periodFields : undefined}
+                    startField={single ? startField : undefined}
                     timingFields={single ? timingFields : undefined}
                     nisaOptions={nisaOptions(asset)}
+                    nisaOpening={single ? openingFields : undefined}
                     onSplit={(id) => splitPurchase(asset, id)}
                     assets={availableAssets}
                     index={index}
@@ -816,20 +892,9 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                         : undefined
                     }
                   />
-                </EditorRow>
+                </div>
               ))}
 
-              {hasNisa && (
-                <>
-                  <NisaOpeningEditor
-                    january={input.startMonth.endsWith("-01")}
-                    value={nisaOpening}
-                    onChange={(value) =>
-                      store.edit((p) => ({ ...p, nisaOpening: value }))
-                    }
-                  />
-                </>
-              )}
               {single && <div className="add-another">{addButton}</div>}
             </section>
             <WithdrawalEditor
@@ -853,7 +918,11 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
               <div className="results-stack">
                 <div className="overview" id="results">
                   {!firstStep && (
-                    <Summary result={result} onDetail={showTransactions} />
+                    <Summary
+                      result={result}
+                      withdrawals={withdrawals}
+                      onDetail={showTransactions}
+                    />
                   )}
                   <section
                     className="panel trend"
@@ -937,6 +1006,8 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                           </details>
                         )}
                         <MonthlyTable
+                          result={result}
+                          assetId={trend.selected?.id}
                           display={monthly}
                           onDisplay={(patch) =>
                             setMonthly((previous) => ({
@@ -1029,13 +1100,42 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
                 </>
               ) : (
                 <div className="result-pending" role="status">
-                  {pendingWithdrawal
-                    ? (pendingWithdrawal.kind === "rate"
-                        ? "年間取り崩し率"
-                        : pendingWithdrawal.unit === "net"
-                          ? "手取り額"
-                          : "売却額") + "を入力してください。"
-                    : "入力を確認すると試算が更新されます。"}
+                  {result.withdrawal && !pendingWithdrawal ? (
+                    <>
+                      {result.message}{" "}
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          const field = document.getElementById(
+                            "withdraw-" + result.withdrawal!.id,
+                          );
+                          field
+                            ?.closest(".editor-row")
+                            ?.querySelector<HTMLButtonElement>(
+                              'button[aria-expanded="false"]',
+                            )
+                            ?.click();
+                          requestAnimationFrame(() => {
+                            field?.focus({ preventScroll: true });
+                            field
+                              ?.closest("fieldset")
+                              ?.scrollIntoView({ block: "center" });
+                          });
+                        }}
+                      >
+                        取り崩しを修正
+                      </button>
+                    </>
+                  ) : pendingWithdrawal ? (
+                    (pendingWithdrawal.kind === "rate"
+                      ? "年間取り崩し率"
+                      : pendingWithdrawal.unit === "net"
+                        ? "手取り額"
+                        : "売却額") + "を入力してください。"
+                  ) : (
+                    "入力を確認すると試算が更新されます。"
+                  )}
                 </div>
               )}
               {previous && (

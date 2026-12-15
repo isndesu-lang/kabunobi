@@ -23,9 +23,9 @@ import {
 import type { Trend } from "./trend";
 import type { Goal, Projection } from "./engine/results";
 import { goalStatus } from "./engine/results";
-import { isCash, isTaxable } from "./engine/portfolio";
+import { categoryName, isCash, isTaxable } from "./engine/portfolio";
 import { readYen } from "./engine/planInputs";
-import { yen, assetColor } from "./settlementDisplay";
+import { yen, shortageYen, assetColor } from "./settlementDisplay";
 import { AmountField } from "./InputFields";
 import YearMonthField, { japaneseMonth } from "./YearMonthField";
 
@@ -58,6 +58,7 @@ export function TrendChart({
     months,
     selected,
     markers,
+    withdrawals,
     target,
     reached,
     goalBasis,
@@ -91,7 +92,11 @@ export function TrendChart({
             }),
           backgroundColor: i ? colors[i] : "rgba(0,110,104,0.065)",
           pointBackgroundColor: (ctx) =>
-            !i && markers.has(months[ctx.dataIndex]!) ? "#7551ab" : colors[i],
+            !i && withdrawals.has(months[ctx.dataIndex]!)
+              ? "#b43d32"
+              : !i && markers.has(months[ctx.dataIndex]!)
+                ? "#7551ab"
+                : colors[i],
           pointBorderColor: "#fff",
           pointBorderWidth: 1.5,
           pointRadius: (context) =>
@@ -234,6 +239,7 @@ export function TrendChart({
     suggestedMin,
     suggestedMax,
     markers,
+    withdrawals,
     target,
     reached,
   ]);
@@ -248,7 +254,17 @@ export function TrendChart({
             {s.label}
           </span>
         ))}
-        {markers.size > 0 && <span className="event-key">● 予定</span>}
+        {months.some((m) => markers.has(m) && !withdrawals.has(m)) && (
+          <span className="event-key">● 予定</span>
+        )}
+        {months.some((m) => withdrawals.has(m)) && (
+          <span className="sale-key">● 取り崩し</span>
+        )}
+        {trend.differentBasis && (
+          <span className="target-key">
+            目標線は{goalBasis === "afterTax" ? "税引後" : "税引前"}で表示
+          </span>
+        )}
         {target && (
           <span className="target-key">
             ┄ 目標 {yen(target)}（
@@ -316,7 +332,7 @@ export function Allocation({ result }: { result: Projection }) {
       id: a.id,
       name: a.name,
       account: a.account as string,
-      kind: isCash(a.account) ? a.account : (a.category ?? "未分類"),
+      kind: categoryName(a) ?? "未分類",
       balance: index < 0 ? a.openingBalance : a.rows[index]!.balance,
     }));
     if (!grouped) return rows;
@@ -449,9 +465,12 @@ export function GoalCard({
 }) {
   const [open, setOpen] = useState(!!goal.yen);
   const target = readYen(goal.yen);
-  const percent = target?.gt(0)
-    ? result[goal.basis].div(target).times(100)
-    : null;
+  const date = goal.month ?? result.yearMonth;
+  const row = result.rows.find((r) => r.yearMonth === date);
+  const balance = row?.[goal.basis];
+  const valid = target !== null && target.gt(0);
+  const gap = valid && balance ? target.minus(balance) : null;
+  const percent = valid && balance ? balance.div(target).times(100) : null;
   return (
     <details className="goal" open={open}>
       <summary
@@ -484,23 +503,52 @@ export function GoalCard({
           </select>
         </label>
       )}
-      {percent && (
-        <div className="goal-meter">
-          <progress
-            max="100"
-            value={Math.min(percent.toNumber(), 100)}
-            aria-label="終了時の目標達成率"
-          />
-          <span>終了時 {percent.toFixed(1)}%</span>
-        </div>
+      {valid && (
+        <YearMonthField
+          label="目標年月"
+          min={result.rows[0]!.yearMonth}
+          max={result.yearMonth}
+          value={date}
+          onChange={(month) => onGoal({ ...goal, month })}
+        />
+      )}
+      {valid && !row && (
+        <p className="error">目標年月が運用期間外です。選び直してください。</p>
+      )}
+      {percent && gap && balance && (
+        <>
+          <p className="goal-value" role="status">
+            {japaneseMonth(date)}末 {yen(balance)}
+            <strong>
+              {gap.gt(0)
+                ? "あと" + shortageYen(gap)
+                : gap.isZero()
+                  ? "目標達成"
+                  : "目標を" + shortageYen(gap.abs()) + "超過"}
+            </strong>
+          </p>
+          <div className="goal-meter">
+            <progress
+              max="100"
+              value={Math.min(percent.toNumber(), 100)}
+              aria-label="目標月末の達成率"
+            />
+            <span>
+              目標月末{" "}
+              {gap.gt(0) && percent.gte("99.95")
+                ? "100％未満"
+                : percent.toFixed(1) + "%"}
+            </span>
+          </div>
+        </>
       )}
       {goal.yen && (
-        <p role="status" className={percent ? "goal-result" : "error"}>
-          {percent && "目標到達時期　"}
+        <p role="status" className={valid ? "goal-result" : "error"}>
+          {valid && "初回到達 "}
           {goalStatus(result, goal)}
         </p>
       )}
-      {children}
+      {row && children}
     </details>
   );
 }

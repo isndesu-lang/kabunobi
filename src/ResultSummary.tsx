@@ -1,3 +1,5 @@
+import { withdrawalDuration, withdrawalShortfalls } from "./withdrawalDisplay";
+import type { Withdrawal } from "./engine/withdrawals";
 import { isCash } from "./engine/portfolio";
 import type { Decimal } from "decimal.js";
 import type { Projection } from "./engine/results";
@@ -6,6 +8,7 @@ import { japaneseMonth } from "./YearMonthField";
 import { zero } from "./engine/monthly";
 
 function durationLabel(months: number) {
+  if (!months) return "0か月";
   const years = Math.floor(months / 12);
   const remainder = months % 12;
   return (years ? `${years}年` : "") + (remainder ? `${remainder}か月` : "");
@@ -53,11 +56,12 @@ function Notices({
   result: Projection;
   onDetail?: DetailLink;
 }) {
-  const short = result.records.find((r) => !r.reserve && r.shortage.gt(0));
+  const shortages = withdrawalShortfalls(result);
   const reserve = result.records.find((r) => r.reserve && r.shortage.gt(0));
   const cash = result.cashPurchases.find((p) => p.shortage.gt(0));
   const first = result.nisaAdjustments[0];
-  if (!short && !reserve && !cash && !first) return null;
+  const adjusted = first && result.assets.find((a) => a.id === first.asset);
+  if (!shortages.length && !reserve && !cash && !first) return null;
   const totals = result.nisaAdjustments.reduce(
     (sum, a) => ({
       growth: sum.growth.plus(a.growth),
@@ -83,33 +87,24 @@ function Notices({
   }
   return (
     <div className="notices" role="status">
-      {short && (
-        <p>
-          <strong>取り崩しが{shortageYen(short.shortage)}不足</strong>
-          <span>
-            最初の不足は{japaneseMonth(short.yearMonth)}。
-            {short.unit === "net" ? "手取り" : "売却・出金"}は指定
-            {yen(short.target)}に対して{yen(short.target.minus(short.shortage))}
-            です。
-          </span>
-          {(["gross", "net"] as const).map((unit) => {
-            const total = result.records.reduce(
-              (sum, r) =>
-                !r.reserve && r.unit === unit ? sum.plus(r.shortage) : sum,
-              zero,
-            );
-            return (
-              total.gt(0) && (
-                <span key={unit}>
-                  期間中の不足合計（{unit === "net" ? "手取り" : "売却・出金"}）{" "}
-                  {shortageYen(total)}
-                </span>
-              )
-            );
-          })}
-          {detail(short.yearMonth)}
-        </p>
-      )}
+      {shortages.map((s) => (
+        <div className="shortfall" key={s.unit}>
+          <b>
+            指定した資産での取り崩し不足（
+            {s.unit === "net" ? "手取り" : "売却・出金"}）
+          </b>
+          <div className="shortfall-amounts">
+            <strong>
+              初回の不足額 <span>{shortageYen(s.first)}</span>
+            </strong>
+            <strong>
+              運用期間の不足合計 <span>{shortageYen(s.total)}</span>
+            </strong>
+          </div>
+          {japaneseMonth(s.yearMonth)}は指定{yen(s.target)}に対して
+          {yen(s.target.minus(s.first))}を確保。{detail(s.yearMonth)}
+        </div>
+      ))}
       {reserve && (
         <p>
           <strong>現金の最低額まで{shortageYen(reserve.shortage)}不足</strong>（
@@ -127,6 +122,21 @@ function Notices({
           <b>
             {japaneseMonth(first.yearMonth)}に{first.reason}を超えます。
           </b>
+          {first.skipped.gt(0) && (
+            <>
+              {result.assets.length > 1 &&
+                adjusted &&
+                "「" + adjusted.name + "」の"}
+              この月の{first.kind === "contribution" ? "積立" : "一括投資"}は
+              {yen(
+                first.amount
+                  .plus(first.regular)
+                  .plus(first.growth)
+                  .plus(first.taxable),
+              )}
+              購入。設定額は変わりません。
+            </>
+          )}
           期間中の超過分は
           {[
             totals.regular.gt(0) &&
@@ -146,12 +156,87 @@ function Notices({
   );
 }
 
+function WithdrawalOverview({
+  result,
+  rules,
+}: {
+  result: Projection;
+  rules: readonly Withdrawal[];
+}) {
+  const run = withdrawalDuration(result, rules);
+  if (!run) {
+    const tail = result.extension;
+    const last = tail?.rows.at(-1);
+    if (
+      !tail ||
+      !last ||
+      !rules.some((r) => r.kind !== "once" && !r.endMonth && !r.destination)
+    )
+      return null;
+    return (
+      <div className="withdrawal-overview">
+        <h2>取り崩しを続けた場合</h2>
+        <strong>
+          {japaneseMonth(last.yearMonth)}に
+          {tail.stopped === "empty"
+            ? "総資産が0円"
+            : tail.stopped === "unavailable"
+              ? "指定資産からの取り崩し停止"
+              : "残高" + yen(last.balance)}
+        </strong>
+        <p>
+          {japaneseMonth(result.yearMonth)}
+          の運用終了後は積立なし・年利0％（最長100年）
+        </p>
+      </div>
+    );
+  }
+  const { amount, months, short, partial, empty, start, lastFull } = run;
+  const perMonth = amount.mod(10000).isZero()
+    ? amount.div(10000).toNumber().toLocaleString("ja-JP") + "万円"
+    : yen(amount);
+  const capped = !!lastFull && !short && !empty;
+  return (
+    <div className="withdrawal-overview">
+      <h2>
+        月{perMonth}を満額で取り崩せる期間
+        {run.unit === "net"
+          ? "（手取り）"
+          : result.assets.some((a) => !isCash(a.account))
+            ? "（売却・出金額）"
+            : ""}
+      </h2>
+      <strong>
+        {durationLabel(months)}
+        {capped && "分を確認"}
+      </strong>
+      <p>
+        {japaneseMonth(start)}開始。
+        {capped && lastFull && japaneseMonth(lastFull) + "までの試算。"}
+        {empty && japaneseMonth(empty) + "に総資産が0円。"}
+        {short &&
+          (partial && short === empty
+            ? "最終月は一部不足。"
+            : japaneseMonth(short) + "に指定した資産で不足。")}
+        {!short && !lastFull && "開始時点で残高がありません。"}
+      </p>
+      {result.extension && (
+        <small>
+          {japaneseMonth(result.yearMonth)}の運用終了後は積立なし・年利0％
+        </small>
+      )}
+    </div>
+  );
+}
+
 export function Summary({
+  withdrawals = [],
   result,
   id,
   onDetail,
 }: {
   result: Projection;
+  withdrawals?: readonly Withdrawal[];
   id?: string;
   onDetail?: DetailLink;
 }) {
@@ -161,6 +246,7 @@ export function Summary({
   const same = amount === netAmount;
   return (
     <section className="summary-panel panel" id={id} aria-label="試算結果">
+      <WithdrawalOverview result={result} rules={withdrawals} />
       <div className={same ? "balances shared-balance" : "balances"}>
         <div>
           <h2>
@@ -181,7 +267,7 @@ export function Summary({
         {!same && (
           <div className="after-tax">
             <h2>
-              運用終了時の手取り<span>（全売却）</span>
+              運用終了時の手取り<span>（全資産を売却）</span>
             </h2>
             <strong className={netAmount.length > 13 ? "large-value" : ""}>
               {netAmount}
@@ -220,7 +306,15 @@ export function KeyFigures({
       )}
       <dl className="key-figures">
         <div>
-          <dt>累計投資元本</dt>
+          <dt>
+            {asset
+              ? isCash(asset.account)
+                ? "累計元本"
+                : "累計投資元本"
+              : result.assets.some((a) => isCash(a.account))
+                ? "累計元本（現金・預金含む）"
+                : "累計投資元本"}
+          </dt>
           <dd>{yen(shown.principal)}</dd>
         </div>
         <Gain value={shown.gain} basis={same ? undefined : "税引前"} />

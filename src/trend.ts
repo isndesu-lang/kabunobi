@@ -30,9 +30,11 @@ export function buildTrend(
       (!options.from || r.yearMonth >= options.from) &&
       (!options.until || r.yearMonth <= options.until),
   );
+  const withdrawals = new Set<string>();
   const markers = new Map<string, string[]>();
   for (const event of options.calendar ?? []) {
     if (selected && !event.ids.includes(selected.id)) continue;
+    if (event.withdrawal) withdrawals.add(event.month);
     const labels = markers.get(event.month) ?? [];
     labels.push(event.name + " " + event.label);
     markers.set(event.month, labels);
@@ -47,8 +49,11 @@ export function buildTrend(
       "運用終了",
     ]);
   const goal = !selected ? options.goal : undefined;
-  const target = goal ? readYen(goal.yen) : null;
   const basis = goal?.basis ?? "balance";
+  const value = goal ? readYen(goal.yen) : null;
+  const differentBasis =
+    !!value?.gt(0) && taxApplies && (basis === "afterTax") !== showNet;
+  const target = differentBasis ? null : value;
   const reached = target?.gt(0)
     ? (basis === "balance"
         ? result.openingBalance
@@ -81,7 +86,9 @@ export function buildTrend(
     periodEnd: result.yearMonth,
     extension,
     markers,
+    withdrawals,
     target: target?.gt(0) ? target : null,
+    differentBasis,
     goalBasis: basis,
     reached,
     taxApplies,

@@ -48,6 +48,7 @@ export const assetKinds = [
   "債券ファンド",
   "金ETF",
   "REIT",
+  "その他",
 ] as const;
 export function isCash(account: string) {
   return account === "現金" || account === "預金";
@@ -60,6 +61,7 @@ export type Asset = Pick<
   name: string;
   account: (typeof accounts)[number];
   category?: (typeof assetKinds)[number];
+  customCategory?: string;
   events: readonly PlanEvent[];
   initialCostYen?: string;
   minimumYen?: string;
@@ -67,6 +69,15 @@ export type Asset = Pick<
   fundingCashId?: string;
   overflow?: OverflowMode;
 };
+export function categoryName(
+  asset: Pick<Asset, "account" | "category" | "customCategory">,
+) {
+  if (isCash(asset.account)) return asset.account;
+  return asset.category === "その他"
+    ? asset.customCategory?.trim() || "その他"
+    : asset.category;
+}
+
 export type AssetErrors = Omit<BasicPlanErrors, "duration" | "startMonth"> & {
   name?: string;
   initialCostYen?: string;
@@ -144,6 +155,7 @@ export function withOverflowAccounts(
     return targets.map((target): Asset => ({
       id: overflowId(a.id, target),
       category: a.category,
+      customCategory: a.customCategory,
       name:
         a.name +
         (target === "growth"
@@ -193,6 +205,7 @@ interface AssetResult extends TaxTotals {
   name: string;
   account: Asset["account"];
   category?: Asset["category"];
+  customCategory?: string;
   openingBalance: Decimal;
   balance: Decimal;
   principal: Decimal;
@@ -224,6 +237,7 @@ type ChartPoint = Pick<
   "yearMonth" | "balance" | "afterTax" | "principal"
 >;
 interface WithdrawalProjection {
+  records: WithdrawalRecord[];
   rows: ChartPoint[];
   assets: Map<string, ChartPoint[]>;
   firstShortage?: string;
@@ -708,6 +722,7 @@ export function calculatePortfolio(
         name: p.asset.name.trim(),
         account: p.asset.account,
         category: p.asset.category,
+        customCategory: p.asset.customCategory,
         openingBalance: p.openingBalance,
         gain: row.balance.minus(p.basis).plus(p.realized),
         rows: p.rows,
@@ -740,6 +755,7 @@ function projectWithdrawals(
 ): WithdrawalProjection {
   const projection: WithdrawalProjection = {
     rows: [],
+    records: [],
     assets: new Map(ordered.map((p) => [p.id, []])),
     stopped: "limit",
   };
@@ -748,6 +764,8 @@ function projectWithdrawals(
     const yearMonth = toYearMonth(current);
     const rate = saleTaxRate(Math.floor(current / 12));
     const payments = runWithdrawals(byId, rules, current, yearMonth, rate);
+    // 延長分は月別の取り崩し明細だけに使用し、運用期間の集計とは分ける。
+    projection.records.push(...payments);
     if (payments.some((r) => r.shortage.gt(0)))
       projection.firstShortage ??= yearMonth;
     for (const cash of reserves) {

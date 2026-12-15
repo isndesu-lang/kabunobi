@@ -4,7 +4,7 @@ import {
   type Asset,
   type Period,
 } from "./engine/portfolio";
-import { toYearMonth } from "./engine/planInputs";
+import { readYearMonth, toYearMonth } from "./engine/planInputs";
 import { policyVersion } from "./engine/taxPolicy";
 import type { Goal } from "./engine/results";
 import type { NisaOpening } from "./engine/nisa";
@@ -120,6 +120,9 @@ function validAsset(a: unknown) {
     strings(a, ["id", "name", "initialYen", "monthlyYen", "annualPercent"]) &&
     choice(a.account, accounts) &&
     (a.category === undefined || choice(a.category, assetKinds)) &&
+    (a.customCategory === undefined ||
+      (typeof a.customCategory === "string" &&
+        a.customCategory.length <= 24)) &&
     (a.overflow === undefined ||
       choice(a.overflow, [
         "strict",
@@ -193,6 +196,9 @@ function validPlan(p: unknown): p is Plan {
     choice(p.period.timing, ["start", "end"]) &&
     object(p.goal) &&
     typeof p.goal.yen === "string" &&
+    (p.goal.month === undefined ||
+      (typeof p.goal.month === "string" &&
+        readYearMonth(p.goal.month) !== null)) &&
     choice(p.goal.basis, ["afterTax", "balance"]) &&
     Array.isArray(p.assets) &&
     p.assets.length > 0 &&

@@ -4,7 +4,12 @@ import type { Plan } from "./plans";
 import type { Projection } from "./engine/results";
 import { goalStatus } from "./engine/results";
 import { readRate, readYen } from "./engine/planInputs";
-import { isCash, overflowMode, withOverflowAccounts } from "./engine/portfolio";
+import {
+  categoryName,
+  isCash,
+  overflowMode,
+  withOverflowAccounts,
+} from "./engine/portfolio";
 import { nisaBucket, buckets, bucketNames } from "./engine/nisa";
 import { japaneseMonth } from "./YearMonthField";
 import { formatRate, yen } from "./settlementDisplay";
@@ -78,7 +83,7 @@ export default function PrintReport({
           {plan.period.timing === "start" ? "月初" : "月末"}に積立・一括投資
         </p>
       </header>
-      <Summary result={result} />
+      <Summary result={result} withdrawals={plan.withdrawals} />
       <section className="print-trend">
         <h2>
           資産推移
@@ -134,7 +139,7 @@ export default function PrintReport({
               <th>
                 {a.name}
                 <small>
-                  {!isCash(a.account) && a.category && a.category + "・"}
+                  {!isCash(a.account) && a.category && categoryName(a) + "・"}
                   {a.account}
                 </small>
               </th>

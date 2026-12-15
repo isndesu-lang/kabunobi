@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { AmountField } from "./InputFields";
 import YearMonthField from "./YearMonthField";
 import type { EventError, EventKind, PlanEvent } from "./engine/planEvents";
@@ -23,6 +23,7 @@ const valueLabels = {
 
 interface Props {
   onSplit: (id: string) => void;
+  renderSettings: (bonus: ReactNode) => ReactNode;
   cash?: boolean;
   deposit?: boolean;
   regular?: boolean;
@@ -35,6 +36,7 @@ interface Props {
 
 export default function EventEditor({
   cash,
+  renderSettings,
   deposit,
   onSplit,
   regular,
@@ -76,15 +78,17 @@ export default function EventEditor({
   );
   return (
     <>
-      {regular && (
-        <button
-          type="button"
-          className="text-button bonus-buy"
-          onClick={() => addEvent(true)}
-        >
-          <Plus />
-          ボーナス月に成長枠で一括投資
-        </button>
+      {renderSettings(
+        regular && (
+          <button
+            type="button"
+            className="text-button bonus-buy"
+            onClick={() => addEvent(true)}
+          >
+            <Plus />
+            ボーナス月に成長枠で一括投資
+          </button>
+        ),
       )}
       <details ref={details} className="asset-events">
         <summary>
@@ -102,9 +106,14 @@ export default function EventEditor({
           )}
         </summary>
         <p className="hint intro">
-          {cash
-            ? "現金の最低額や積立は指定月から変更できます。"
-            : "年利と積立額は変更月から適用し、一括投資は指定月だけ加算します。"}
+          {events.some((e) => e.kind === "lumpSum")
+            ? "一括投資は指定した年月の1回だけです。"
+            : cash
+              ? "最低保有額や積立は指定月から変更できます。"
+              : "年利と積立額は変更月から適用します。"}
+          {regular &&
+            events.some((e) => e.kind === "lumpSum" && e.growthPurchase) &&
+            "成長枠の対象商品を想定し、毎月のつみたて枠は変わりません。"}
         </p>
         {events.map((event, index) => {
           const error = errors?.[index];
@@ -154,11 +163,7 @@ export default function EventEditor({
                   </select>
                   {regular &&
                     event.kind === "lumpSum" &&
-                    (event.growthPurchase ? (
-                      <p className="hint">
-                        成長投資枠の対象商品を想定します。毎月の積立はつみたて投資枠のままです。
-                      </p>
-                    ) : (
+                    !event.growthPurchase && (
                       <button
                         type="button"
                         className="text-button"
@@ -166,7 +171,7 @@ export default function EventEditor({
                       >
                         成長投資枠で購入する
                       </button>
-                    ))}
+                    )}
                   {error?.kind && (
                     <p className="error" id={`${id}-kind-error`}>
                       {error.kind}
@@ -236,9 +241,6 @@ export default function EventEditor({
                   event.kind === "lumpSum" &&
                   (!regular || event.growthPurchase) && (
                     <div className="split-rate">
-                      <p className="hint">
-                        通常はこの資産と同じ年利です。別の資産に分けると、年利や取り崩しを個別に設定できます。
-                      </p>
                       <button
                         type="button"
                         className="text-button"

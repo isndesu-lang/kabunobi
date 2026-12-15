@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Trash2 } from "lucide-react";
+import { amountLabel } from "./EditorRow";
+import { ChevronDown, Trash2 } from "lucide-react";
 import { AmountField } from "./InputFields";
 import { readBaseYen } from "./engine/planInputs";
 import { zero } from "./engine/monthly";
@@ -23,8 +24,10 @@ interface Props {
   position: number;
   asset: Asset;
   periodFields?: ReactNode;
+  startField?: ReactNode;
   timingFields?: ReactNode;
   nisaOptions?: ReactNode;
+  nisaOpening?: ReactNode;
   assets: readonly Asset[];
   index: number;
   errors?: AssetErrors;
@@ -35,21 +38,79 @@ interface Props {
 }
 
 export function ContributionTotal({ assets }: { assets: readonly Asset[] }) {
-  let total = zero,
+  let saving = zero,
+    total = zero,
     external = zero;
   for (const a of assets) {
     const amount = readBaseYen(a.monthlyYen);
     if (!amount) return null;
-    if (!isCash(a.account)) total = total.plus(amount);
+    if (isCash(a.account)) saving = saving.plus(amount);
+    else total = total.plus(amount);
     if (isCash(a.account) || !a.fundingCashId) external = external.plus(amount);
   }
   return (
     <div className="monthly-budget">
-      毎月の積立設定 <b>{yen(total)}</b>
-      {!external.eq(total) && (
-        <small>外部からの入金（現金を含む） {yen(external)}</small>
+      <div>
+        毎月の投資額 <b>{yen(total)}</b>
+      </div>
+      {saving.gt(0) && (
+        <div>
+          現金・預金への積立 <b>{yen(saving)}</b>
+        </div>
       )}
-      <small>予定変更・枠調整前。購入の優先順は登録順です。</small>
+      {(saving.gt(0) || !external.eq(total)) && (
+        <div>
+          毎月の外部入金合計 <b>{yen(external)}</b>
+        </div>
+      )}
+      <small>予定変更・枠調整前。購入は登録順です。</small>
+    </div>
+  );
+}
+
+export function AssetList({
+  assets,
+  active,
+  errors,
+  select,
+}: {
+  assets: readonly Asset[];
+  active?: string | null;
+  errors?: Map<string, AssetErrors>;
+  select: (id: string) => void;
+}) {
+  return (
+    <div className="asset-list">
+      <div className="asset-columns" aria-hidden="true">
+        <span>資産名・口座</span>
+        <span>初期評価額</span>
+        <span>毎月の積立</span>
+      </div>
+      {assets.map((a, i) => (
+        <div key={a.id} className="editor-row">
+          <button
+            type="button"
+            aria-controls={"asset-editor-" + i}
+            aria-expanded={active === a.id}
+            onClick={() => select(active === a.id ? "" : a.id)}
+          >
+            <span>
+              {a.name || "名前未入力"}
+              <small>{a.account}</small>
+              {errors?.has(a.id) && <small className="error">入力を確認</small>}
+            </span>
+            <span>
+              <span className="sr-only">初期評価額</span>
+              {amountLabel(a.initialYen)}
+            </span>
+            <span>
+              <span className="sr-only">毎月</span>
+              {amountLabel(a.monthlyYen)}
+            </span>
+            <ChevronDown aria-hidden="true" />
+          </button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -62,8 +123,10 @@ export default function AssetEditor({
   position,
   asset,
   periodFields,
+  startField,
   timingFields,
   nisaOptions,
+  nisaOpening,
   assets,
   index,
   errors,
@@ -149,9 +212,23 @@ export default function AssetEditor({
           </select>
         </label>
       )}
+      {!cash && asset.category === "その他" && (
+        <label className="account-row">
+          種類名
+          <input
+            type="text"
+            maxLength={24}
+            placeholder="例　金"
+            value={asset.customCategory ?? ""}
+            onChange={(e) => onEdit({ customCategory: e.target.value })}
+          />
+        </label>
+      )}
       {!cash && asset.category && (
         <p className="hint">
-          構成比の集計に使います。分配金・為替変動を含めた円ベースの年利を入力してください。
+          {asset.category === "その他"
+            ? "種類名は集計用です。税額は選んだ口座区分で計算します。"
+            : "分配金や為替変動を含めた円ベースの年利を入力してください。"}
         </p>
       )}
     </>
@@ -209,7 +286,7 @@ export default function AssetEditor({
         </select>
       </label>
       {errors?.account && <p className="error">{errors.account}</p>}
-      {nisaOptions}
+      {startField}
       <AmountField
         label="初期資産額"
         labelNote={cash || !hasBalance ? undefined : "現在の評価額"}
@@ -227,9 +304,7 @@ export default function AssetEditor({
               checked={asset.initialCostYen !== undefined}
               onChange={(e) =>
                 onEdit({
-                  initialCostYen: e.target.checked
-                    ? asset.initialYen.trim() || "0"
-                    : undefined,
+                  initialCostYen: e.target.checked ? "" : undefined,
                 })
               }
             />
@@ -321,25 +396,44 @@ export default function AssetEditor({
       {(errors?.minimumYen || errors?.refillFrom) && (
         <p className="error">{errors.minimumYen ?? errors.refillFrom}</p>
       )}
-      {!onRemove && (
-        <details className="asset-events asset-advanced" open={advancedOpen}>
-          <summary
-            onClick={(e) => {
-              e.preventDefault();
-              setAdvancedOpen((prev) => !prev);
-            }}
-          >
-            詳細設定（資産名・購入時期など）
-            {errors?.name && (
-              <span className="collapsed-error error">{errors.name}</span>
-            )}
-          </summary>
-          {nameField}
-          {timingFields}
-          {tools}
-        </details>
-      )}
       <EventEditor
+        renderSettings={(bonus) =>
+          (!onRemove || nisaOptions) && (
+            <details
+              className={
+                "asset-events asset-advanced" +
+                (nisaOptions ? " nisa-details" : "")
+              }
+              open={advancedOpen}
+            >
+              <summary
+                onClick={(e) => {
+                  e.preventDefault();
+                  setAdvancedOpen((prev) => !prev);
+                }}
+              >
+                {nisaOptions
+                  ? bonus
+                    ? "詳細設定（NISA枠・ボーナスなど）"
+                    : "詳細設定（NISA枠など）"
+                  : "詳細設定（資産名・購入時期など）"}
+                {!onRemove && errors?.name && (
+                  <span className="collapsed-error error">{errors.name}</span>
+                )}
+              </summary>
+              {nisaOptions}
+              {bonus}
+              {nisaOpening}
+              {!onRemove && (
+                <>
+                  {nameField}
+                  {timingFields}
+                  {tools}
+                </>
+              )}
+            </details>
+          )
+        }
         onSplit={onSplit}
         cash={cash}
         deposit={deposit}

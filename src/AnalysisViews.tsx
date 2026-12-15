@@ -10,7 +10,7 @@ import {
   purchasingPower,
   type TimelineItem,
 } from "./insights";
-import YearMonthField, { japaneseMonth } from "./YearMonthField";
+import { japaneseMonth } from "./YearMonthField";
 import { AmountField } from "./InputFields";
 
 type AssetResult = Projection["assets"][number];
@@ -96,9 +96,13 @@ export function Yearly({
 
 export function Calendar({ items }: { items: TimelineItem[] }) {
   if (!items.length) return null;
+  const automatic = items.filter((item) => item.automatic).length;
   return (
     <details className="timeline">
-      <summary>全資産の予定（{items.length}件）</summary>
+      <summary>
+        全資産の予定（{items.length - automatic}件
+        {automatic > 0 && "＋自動再開" + automatic + "件"}）
+      </summary>
       <ol>
         {items.map((item, i) => (
           <li key={i}>
@@ -192,7 +196,7 @@ export function Inflation({
           <strong>
             {yen(purchasingPower(result.afterTax, rate, result.rows.length))}
           </strong>{" "}
-          です。試算の残高は変わりません。
+          です。取り崩し額や残高は変わりません。
         </p>
       )}
     </details>
@@ -212,12 +216,8 @@ export function GoalSolver({
     (a) => isCash(a.account) || !a.fundingCashId,
   );
   const [id, setId] = useState("");
-  const [month, setMonth] = useState("");
   const asset = assets.find((a) => a.id === id) ?? assets[0];
-  const date =
-    month >= plan.period.startMonth && month <= result.yearMonth
-      ? month
-      : result.yearMonth;
+  const date = plan.goal.month ?? result.yearMonth;
   const [answer, setAnswer] = useState<{
     plan: Plan;
     date: string;
@@ -255,13 +255,6 @@ export function GoalSolver({
   }
   return (
     <div className="solver">
-      <YearMonthField
-        label="目標年月"
-        value={date}
-        min={plan.period.startMonth}
-        max={result.yearMonth}
-        onChange={setMonth}
-      />
       {assets.length > 1 && (
         <label className="stack">
           変更する資産
@@ -276,7 +269,7 @@ export function GoalSolver({
       )}
       <p className="hint">
         「{asset.name}
-        」の当初の月額だけを変えて、指定月末の全資産で判定します。積立額の変更予定や枠の制限も反映します。
+        」の当初の月額を逆算します。積立の変更予定や枠の制限も反映します。
       </p>
       <button
         className="secondary"
@@ -298,6 +291,11 @@ export function GoalSolver({
               月額の目安 <b>{shown.amount.toLocaleString("ja-JP")}円</b>
               <br />
               {japaneseMonth(date)}末の資産額 {yen(shown.balance)}
+            </p>
+            <p className="hint">
+              変更範囲は運用開始から
+              {date < result.yearMonth ? "目標月の後も含めて" : ""}
+              運用終了までです。途中の積立変更・休止はそのまま適用します。
             </p>
             <button
               className="text-button"

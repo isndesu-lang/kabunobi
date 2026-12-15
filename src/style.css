@@ -365,9 +365,56 @@ select[aria-invalid="true"] {
   background: #f2f7f8;
   border-radius: 6px;
 }
-.monthly-budget b {
-  float: right;
+.monthly-budget > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
 }
+.asset-list {
+  margin-top: 14px;
+  margin-bottom: 12px;
+}
+.asset-list .asset-columns,
+.asset-list .editor-row > button {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 5px;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.asset-list .editor-row > button[aria-expanded="true"] {
+  background: #e7f6f1;
+  color: var(--brand);
+}
+.asset-list .asset-columns {
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  padding-block: 4px;
+}
+.asset-list span:first-child {
+  text-align: left;
+}
+.asset-list small {
+  display: block;
+}
+.asset-list .editor-row > button svg {
+  grid-column: 4;
+  grid-row: 1;
+  width: 16px;
+}
+.asset-list .editor-row > button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.asset-list .asset-columns span {
+  white-space: nowrap;
+}
+
 .monthly-budget small,
 .timeline small,
 .comparison small {
@@ -398,6 +445,9 @@ select[aria-invalid="true"] {
 }
 .print-report .man-amount {
   color: var(--navy);
+}
+.sale-key {
+  color: #b43d32;
 }
 .event-key {
   color: #7551ab;
@@ -464,7 +514,7 @@ select[aria-invalid="true"] {
   --column: 36%;
 }
 .chart-range .date-field,
-.solver .date-field,
+.goal > .date-field,
 .allocation .date-field {
   margin-block: 12px;
   max-width: 360px;
@@ -758,6 +808,63 @@ select[aria-invalid="true"] {
 .notices strong {
   color: var(--red);
   margin-right: 0.6em;
+}
+.shortfall-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 4px 0;
+}
+.shortfall-amounts strong {
+  display: grid;
+}
+.shortfall-amounts span {
+  display: block;
+  font-size: 1.2em;
+  font-variant-numeric: tabular-nums;
+}
+.shortfall + * {
+  margin-top: 10px;
+}
+.withdrawal-overview {
+  text-align: center;
+  padding: 16px 10px;
+  background: #e7f6f1;
+  color: var(--navy);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.withdrawal-overview h2 {
+  font-size: 15px;
+}
+.withdrawal-overview strong {
+  font-size: clamp(27px, 6cqw, 48px);
+  color: var(--brand);
+  line-height: 1.4;
+}
+.withdrawal-overview small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.workspace .withdrawal-overview + .balances {
+  padding-block: 14px;
+}
+.workspace
+  .withdrawal-overview
+  + .balances
+  :is(.total-value, .after-tax strong) {
+  font-size: clamp(19px, 4cqw, 28px);
+}
+.print-report .withdrawal-overview {
+  font-size: 10px;
+  line-height: 1.25;
+  padding: 4px;
+}
+.print-report .withdrawal-overview :is(h2, small) {
+  font-size: 10px;
+}
+.print-report .withdrawal-overview strong {
+  font-size: 16px;
 }
 .notices p + p {
   margin-top: 4px;
@@ -1701,6 +1808,22 @@ dd {
 .monthly-table tbody tr:nth-child(even):not(:hover) > * {
   background: #f7f9fa;
 }
+.monthly-options .monthly-switch.with-withdrawals {
+  display: flex;
+  margin-top: 8px;
+}
+.monthly-options:has(.with-withdrawals)
+  + .monthly-table:not([data-view="payments"])
+  .payments,
+.monthly-options:has(.with-withdrawals)
+  + .monthly-table:not([data-view="balance"])
+  .balance,
+.monthly-options:has(.with-withdrawals)
+  + .monthly-table:not([data-view="cost"])
+  .cost {
+  display: none;
+}
+.monthly-table td.net-paid,
 .monthly-table td.balance {
   font-weight: 600;
 }
@@ -1729,6 +1852,20 @@ dd {
   }
 }
 @container (width < 400px) {
+  .monthly-switch.with-withdrawals {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .monthly-switch.with-withdrawals button {
+    padding-inline: 2px;
+    font-size: 13px;
+  }
+  .monthly-switch.with-withdrawals button:nth-child(n + 3) {
+    border-top: 1px solid var(--field);
+  }
+  .monthly-switch.with-withdrawals button:nth-child(3) {
+    border-left: 0;
+  }
   .monthly-switch {
     width: 100%;
   }
@@ -1866,6 +2003,19 @@ thead th:first-child {
 }
 .goal-basis {
   justify-content: space-between;
+}
+.goal-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+.goal-value strong {
+  color: var(--brand);
+  font-size: 18px;
 }
 .goal-meter {
   margin-top: 11px;
