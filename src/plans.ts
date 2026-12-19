@@ -1,6 +1,7 @@
 import {
   accounts,
   assetKinds,
+  isCash,
   type Asset,
   type Period,
 } from "./engine/portfolio";
@@ -35,6 +36,34 @@ export interface Library {
 }
 export const libraryKey = "jp.asset-plan-simulator.library.v1";
 export const importSizeLimit = 16 * 1024 * 1024;
+// 投資の想定年利と預金の税引後年利は別々に保持する。現金の年利は常に0。
+export function changeAccount(
+  asset: Asset,
+  account: Asset["account"],
+): Partial<Asset> {
+  const investmentPercent = isCash(asset.account)
+    ? asset.investmentPercent
+    : asset.annualPercent;
+  const depositPercent =
+    asset.account === "預金" ? asset.annualPercent : asset.depositPercent;
+  return {
+    account,
+    annualPercent:
+      account === "現金"
+        ? "0"
+        : account === "預金"
+          ? (depositPercent ?? "0")
+          : (investmentPercent ?? "0"),
+    investmentPercent: isCash(account) ? investmentPercent : undefined,
+    depositPercent: account === "預金" ? undefined : depositPercent,
+    ...(account === "その他"
+      ? { category: "その他", taxPercent: asset.taxPercent ?? "" }
+      : asset.account === "その他"
+        ? { category: undefined }
+        : {}),
+  };
+}
+
 export function newAsset(number: number): Asset {
   return {
     id: crypto.randomUUID(),
@@ -138,6 +167,8 @@ function validAsset(a: unknown) {
       "minimumYen",
       "fundingCashId",
       "taxPercent",
+      "investmentPercent",
+      "depositPercent",
     ]) &&
     (a.refillFrom === undefined ||
       (Array.isArray(a.refillFrom) &&
@@ -158,6 +189,8 @@ function validAsset(a: unknown) {
           "pause",
           "resume",
           "lumpSum",
+          "bonus",
+          "taxableLumpSum",
           "minimum",
         ]),
     )
@@ -167,6 +200,7 @@ function validRule(r: unknown) {
   return (
     object(r) &&
     strings(r, ["id", "startMonth", "endMonth", "value", "destination"]) &&
+    optionalStrings(r, ["savedEndMonth"]) &&
     choice(r.kind, ["once", "monthly", "rate"]) &&
     (r.afterPeriod === undefined ||
       (typeof r.afterPeriod === "boolean" &&

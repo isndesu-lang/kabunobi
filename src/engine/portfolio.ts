@@ -65,6 +65,8 @@ export type Asset = Pick<
   category?: (typeof assetKinds)[number];
   customCategory?: string;
   taxPercent?: string;
+  investmentPercent?: string;
+  depositPercent?: string;
   events: readonly PlanEvent[];
   initialCostYen?: string;
   minimumYen?: string;
@@ -156,6 +158,12 @@ export function withOverflowAccounts(
       a.events.some((e) => e.kind === "lumpSum" && e.growthPurchase)
     )
       targets.unshift("growth");
+    if (
+      bucket === "regular" &&
+      !targets.includes("taxable") &&
+      a.events.some((e) => e.kind === "taxableLumpSum")
+    )
+      targets.push("taxable");
     return targets.map((target): Asset => ({
       id: overflowId(a.id, target),
       category: a.category,
@@ -166,7 +174,9 @@ export function withOverflowAccounts(
           ? "・成長枠分"
           : target === "regular"
             ? "・つみたて枠分"
-            : "・枠超過分"),
+            : a.events.some((e) => e.kind === "taxableLumpSum")
+              ? "・課税口座分"
+              : "・枠超過分"),
       account:
         target === "growth"
           ? "NISA成長投資枠"
@@ -237,14 +247,10 @@ export interface NisaAdjustment {
   taxable: Decimal;
   reason: string;
 }
-type ChartPoint = Pick<
-  TotalRow,
-  "yearMonth" | "balance" | "afterTax" | "principal"
->;
 interface WithdrawalProjection {
   records: WithdrawalRecord[];
-  rows: ChartPoint[];
-  assets: Map<string, ChartPoint[]>;
+  rows: TotalRow[];
+  assets: Map<string, AssetRow[]>;
   firstShortage?: string;
   stopped: "empty" | "unavailable" | "limit";
 }
@@ -333,7 +339,34 @@ function totalRow(month: number, yearMonth: string): TotalRow {
   };
 }
 
+// 一括を積立より先に、各区分では登録順に処理。つみたて枠の一括注文は
+// 成長枠、課税口座の順で処理し、同じ月の定期積立は元の資産に残す。
+function* purchaseOrders(positions: Position[], current: number) {
+  for (const p of positions) {
+    if (p.cash || p.flows.lumpSum.isZero()) continue;
+    const kind = "lumpSum" as const;
+    if (p.bucket === "regular") {
+      const taxable = p.holding.taxableLumpSumAt(current);
+      const growth = p.flows.lumpSum.minus(taxable);
+      p.flows.lumpSum = zero;
+      if (growth.gt(0))
+        yield { p, kind, requested: growth, target: "growth" as const };
+      if (taxable.gt(0))
+        yield { p, kind, requested: taxable, target: "taxable" as const };
+    } else yield { p, kind, requested: p.flows.lumpSum };
+  }
+  for (const p of positions) {
+    if (!p.cash && p.flows.contribution.gt(0))
+      yield {
+        p,
+        kind: "contribution" as const,
+        requested: p.flows.contribution,
+      };
+  }
+}
+
 function fundPurchases(
+  current: number,
   positions: Position[],
   byId: Map<string, Position>,
   yearMonth: string,
@@ -343,100 +376,93 @@ function fundPurchases(
   adjustments: NisaAdjustment[],
 ) {
   const debits = new Map<string, Decimal>();
-  // 同月は一括を先に、同種は登録順（表示順には依存しない）。購入できない分は次の資産が使える。
-  for (const kind of ["lumpSum", "contribution"] as const) {
-    for (const p of positions) {
-      const requested = p.flows[kind];
-      if (p.cash || requested.isZero()) continue;
-      const source = p.asset.fundingCashId
-        ? byId.get(p.asset.fundingCashId)
-        : undefined;
-      if (!source && !p.bucket) continue;
-      const used = source ? (debits.get(source.id) ?? zero) : zero;
-      let funded = requested;
-      if (source) {
-        const available = source.holding.balance
-          .plus(source.flows.lumpSum)
-          .plus(source.flows.contribution)
-          .minus(source.floor)
-          .minus(used);
-        funded = Amount.min(requested, Amount.max(available, zero));
-      }
-      let amount = funded;
-      let redirected = zero;
-      // 一括投資は成長枠で直接購入し、つみたて枠に流さない。
-      const buyer =
-        p.bucket === "regular" && kind === "lumpSum"
-          ? byId.get(overflowId(p.id, "growth"))!
-          : p;
-      if (buyer.bucket && funded.gt(0)) {
-        const policy = assetOverflow(p.asset, mode);
-        const purchase = ledger.purchase(
-          buyer.bucket,
-          funded,
-          policy !== "strict",
-        );
-        if (!purchase.ok)
-          return {
-            ok: false as const,
-            assetId: p.id,
-            message:
-              yearMonth + "（" + p.asset.name + "）：" + purchase.message,
-          };
-        amount = purchase.amount;
-        if (purchase.skipped.gt(0)) {
-          let remaining = purchase.skipped;
-          const allocations = { regular: zero, growth: zero, taxable: zero };
-          for (const target of destinations(policy, buyer.bucket)) {
-            if (kind === "lumpSum" && target === "regular") continue;
-            if (remaining.isZero()) break;
-            const extra = byId.get(overflowId(p.id, target))!;
-            let allocated = remaining;
-            if (target !== "taxable") {
-              // 同じ台帳を使い、他の資産で使用済みの年間枠・総枠も差し引く。
-              const next = ledger.purchase(target, remaining, true);
-              if (!next.ok) return { ...next, assetId: p.id };
-              allocated = next.amount;
-            }
-            allocations[target] = allocated;
-            remaining = remaining.minus(allocated);
-            redirected = redirected.plus(allocated);
-            extra.flows[kind] = allocated;
-            if (source && allocated.gt(0))
-              log.push({
-                yearMonth,
-                source: source.id,
-                asset: extra.id,
-                kind,
-                amount: allocated,
-                shortage: zero,
-              });
-          }
-          adjustments.push({
-            yearMonth,
-            asset: buyer.id,
-            kind,
-            amount,
-            skipped: remaining,
-            ...allocations,
-            reason: purchase.reason,
-          });
-        }
-      }
-      if (buyer !== p) p.flows[kind] = zero;
-      buyer.flows[kind] = amount;
-      if (!source) continue;
-      debits.set(source.id, used.plus(amount).plus(redirected));
-      if (amount.isZero() && funded.eq(requested) && redirected.gt(0)) continue;
-      log.push({
-        yearMonth,
-        source: source.id,
-        asset: buyer.id,
-        kind,
-        amount,
-        shortage: requested.minus(funded),
-      });
+  for (const { p, kind, requested, target } of purchaseOrders(
+    positions,
+    current,
+  )) {
+    const source = p.asset.fundingCashId
+      ? byId.get(p.asset.fundingCashId)
+      : undefined;
+    if (!source && !p.bucket) continue;
+    const used = source ? (debits.get(source.id) ?? zero) : zero;
+    let funded = requested;
+    if (source) {
+      const available = source.holding.balance
+        .plus(source.flows.lumpSum)
+        .plus(source.flows.contribution)
+        .minus(source.floor)
+        .minus(used);
+      funded = Amount.min(requested, Amount.max(available, zero));
     }
+    let amount = funded;
+    let redirected = zero;
+    const buyer = target ? byId.get(overflowId(p.id, target))! : p;
+    if (buyer.bucket && funded.gt(0)) {
+      const policy = assetOverflow(p.asset, mode);
+      const purchase = ledger.purchase(
+        buyer.bucket,
+        funded,
+        policy !== "strict",
+      );
+      if (!purchase.ok)
+        return {
+          ok: false as const,
+          assetId: p.id,
+          message: yearMonth + "（" + p.asset.name + "）：" + purchase.message,
+        };
+      amount = purchase.amount;
+      if (purchase.skipped.gt(0)) {
+        let remaining = purchase.skipped;
+        const allocations = { regular: zero, growth: zero, taxable: zero };
+        for (const target of destinations(policy, buyer.bucket)) {
+          if (kind === "lumpSum" && target === "regular") continue;
+          if (remaining.isZero()) break;
+          const extra = byId.get(overflowId(p.id, target))!;
+          let allocated = remaining;
+          if (target !== "taxable") {
+            // 同じ台帳を使い、他の資産で使用済みの年間枠・総枠も差し引く。
+            const next = ledger.purchase(target, remaining, true);
+            if (!next.ok) return { ...next, assetId: p.id };
+            allocated = next.amount;
+          }
+          allocations[target] = allocated;
+          remaining = remaining.minus(allocated);
+          redirected = redirected.plus(allocated);
+          extra.flows[kind] = allocated;
+          if (source && allocated.gt(0))
+            log.push({
+              yearMonth,
+              source: source.id,
+              asset: extra.id,
+              kind,
+              amount: allocated,
+              shortage: zero,
+            });
+        }
+        adjustments.push({
+          yearMonth,
+          asset: buyer.id,
+          kind,
+          amount,
+          skipped: remaining,
+          ...allocations,
+          reason: purchase.reason,
+        });
+      }
+    }
+    // 同月に成長枠から課税口座へ回った分も残す。
+    buyer.flows[kind] = buyer === p ? amount : buyer.flows[kind].plus(amount);
+    if (!source) continue;
+    debits.set(source.id, used.plus(amount).plus(redirected));
+    if (amount.isZero() && funded.eq(requested) && redirected.gt(0)) continue;
+    log.push({
+      yearMonth,
+      source: source.id,
+      asset: buyer.id,
+      kind,
+      amount,
+      shortage: requested.minus(funded),
+    });
   }
   return { ok: true as const, debits };
 }
@@ -529,9 +555,14 @@ export function calculatePortfolio(
               e.kind === "rate" &&
               !readRate(e.value)?.isZero()
             ? "現金の年利は0%です。"
-            : bucket === "regular" && e.kind === "lumpSum" && !e.growthPurchase
-              ? "つみたて投資枠は定期積立のみ対象です。"
-              : "";
+            : bucket !== "regular" &&
+                (e.kind === "bonus" || e.kind === "taxableLumpSum")
+              ? "この予定はNISAつみたて投資枠用です。口座区分か予定の内容を選び直してください。"
+              : bucket === "regular" &&
+                  e.kind === "lumpSum" &&
+                  !e.growthPurchase
+                ? "つみたて投資枠は定期積立のみ対象です。"
+                : "";
       if (reason) {
         issues.events ??= asset.events.map(() => ({}));
         issues.events[i]!.kind = reason;
@@ -631,6 +662,7 @@ export function calculatePortfolio(
     for (const p of cashReserves)
       p.floor = p.holding.minimumAt(current) ?? p.floor;
     const funded = fundPurchases(
+      current,
       buyers,
       byId,
       yearMonth,
@@ -647,19 +679,26 @@ export function calculatePortfolio(
       };
     for (const p of ordered) {
       const deposit = p.flows.lumpSum.plus(p.flows.contribution);
-      p.holding.invest(deposit, period.timing);
+      const debit = funded.debits.get(p.id);
       if (deposit.gt(0)) {
         p.basis = p.basis.plus(deposit);
         if (p.cash || !p.asset.fundingCashId)
           p.principal = p.principal.plus(deposit);
+      }
+      // 月初振替では同月の入金も先に充当し、振替後の預金だけに利息を付ける。
+      if (debit?.gt(0) && period.timing === "start") {
+        p.holding.settle(p.holding.balance.plus(deposit).minus(debit));
+        p.basis = p.holding.balance;
+        p.holding.invest(zero, "start");
+      } else {
+        p.holding.invest(deposit, period.timing);
       }
       if (p.asset.account === "預金") {
         // 税引後の利息だけを損益に計上。元本には足さず、以降の資金移動では再課税しない。
         p.realized = p.realized.plus(p.holding.balance.minus(p.basis));
         p.basis = p.holding.balance;
       }
-      const debit = funded.debits.get(p.id);
-      if (debit?.gt(0)) {
+      if (debit?.gt(0) && period.timing === "end") {
         p.holding.settle(p.holding.balance.minus(debit));
         p.basis = p.holding.balance;
       }
@@ -750,7 +789,7 @@ export function calculatePortfolio(
       };
     }),
   };
-  // 終了時の集計を確定してから、残高だけを引き続きグラフ用に試算する。
+  // 終了時の集計を確定し、グラフ・取り崩し明細・CSVの延長分は別管理する。
   if (options.projectWithdrawals && last.balance.gt(0)) {
     const ongoing = prepared.rules.filter(
       (r) => r.until > end && r.value.gt(0),
@@ -780,12 +819,15 @@ function projectWithdrawals(
     assets: new Map(ordered.map((p) => [p.id, []])),
     stopped: "limit",
   };
+  // 最終月の購入を延長分に繰り返さない。
+  for (const p of ordered)
+    p.flows = { annualPercent: zero, contribution: zero, lumpSum: zero };
   const limit = Math.min(end + 100 * 12, lastCalendarMonth);
   for (let current = end + 1; current <= limit; current++) {
     const yearMonth = toYearMonth(current);
     const rate = saleTaxRate(Math.floor(current / 12));
     const payments = runWithdrawals(byId, rules, current, yearMonth, rate);
-    // 延長分は月別の取り崩し明細だけに使用し、運用期間の集計とは分ける。
+    // 月別の取り崩し額には自動補充を含めない。
     projection.records.push(...payments);
     if (payments.some((r) => r.shortage.gt(0)))
       projection.firstShortage ??= yearMonth;
@@ -799,20 +841,13 @@ function projectWithdrawals(
       );
       if (refill) payments.push(refill);
     }
-    const point = { yearMonth, balance: zero, afterTax: zero, principal: zero };
+    const month = ordered[0]!.rows.length + current - end;
+    const point = totalRow(month, yearMonth);
     for (const p of ordered) {
-      const { balance, afterTax, principal } = assetSnapshot(
-        p,
-        current - end,
-        yearMonth,
-        rate,
-      );
-      projection.assets
-        .get(p.id)!
-        .push({ yearMonth, balance, afterTax, principal });
-      point.balance = point.balance.plus(balance);
-      point.afterTax = point.afterTax.plus(afterTax);
-      point.principal = point.principal.plus(principal);
+      const row = assetSnapshot(p, month, yearMonth, rate);
+      projection.assets.get(p.id)!.push(row);
+      for (const field of sumFields)
+        point[field] = point[field].plus(row[field]);
     }
     projection.rows.push(point);
     if (point.balance.isZero()) {

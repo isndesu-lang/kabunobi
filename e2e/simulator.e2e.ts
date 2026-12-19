@@ -190,7 +190,7 @@ test.describe("スマホの予定欄", () => {
     await page.getByLabel("口座区分").selectOption("NISAつみたて投資枠");
     await page.locator(".nisa-details > summary").tap();
     for (let i = 0; i < 3; i++) {
-      await click(page, "ボーナス月に成長枠で一括投資");
+      await click(page, "ボーナス投資を追加");
       await page
         .getByLabel("適用月", { exact: true })
         .last()
@@ -298,7 +298,7 @@ test("目標月末の不足を示し、税区分が違うグラフには目標�
   await expect(page.getByText(/「30000」と入力/).first()).toBeVisible();
   await amount.fill("30000");
   await page.getByText("目標資産額・積立額の逆算").click();
-  const goal = page.getByLabel("目標資産額（円）");
+  const goal = page.getByLabel("全資産の目標額（円）");
   await goal.fill("300000");
   await page.getByLabel("目標月", { exact: true }).selectOption("5");
   await expect(page.locator(".goal-value")).toContainText("あと150,000円");
@@ -569,13 +569,13 @@ test("ブラウザに1件だけ自動保存し、目標・入力・結果を再�
   await expect(page.getByLabel("目標の基準")).toHaveCount(0);
   await page.getByLabel("初期資産額（円）").fill("1000000");
   await page.getByText("目標資産額・積立額の逆算").click();
-  await page.getByLabel("目標資産額（円）").fill("1000000");
+  await page.getByLabel("全資産の目標額（円）").fill("1000000");
   await expect(page.getByText(/運用開始時に到達/)).toBeVisible();
   await page.getByLabel("毎月の積立額（円）").fill("20000");
   await saved(page);
   await page.reload();
   await expect(page.getByLabel("毎月の積立額（円）")).toHaveValue("20000");
-  await expect(page.getByLabel("目標資産額（円）")).toHaveValue("1000000");
+  await expect(page.getByLabel("全資産の目標額（円）")).toHaveValue("1000000");
   await expect(page.getByRole("region", { name: "試算結果" })).toContainText(
     "1,240,000円",
   );
@@ -1469,11 +1469,9 @@ test("毎月のつみたてとボーナスの成長枠購入を分けて保存�
   await page.getByLabel("口座区分").selectOption("NISAつみたて投資枠");
   await page.getByLabel("毎月の積立額（円）").fill("100000");
   await expect(page.getByLabel("NISA枠を超えた分")).not.toBeVisible();
-  await expect(
-    page.getByText("ボーナス月に成長枠で一括投資"),
-  ).not.toBeVisible();
+  await expect(page.getByText("ボーナス投資を追加")).not.toBeVisible();
   await page.locator(".nisa-details:visible > summary").click();
-  await click(page, "ボーナス月に成長枠で一括投資");
+  await click(page, "ボーナス投資を追加");
   await expect(page.getByText(/指定した年月の1回だけ/)).toBeVisible();
   await expect(page.getByLabel("内容", { exact: true })).toHaveValue("lumpSum");
   await page.getByLabel("適用月", { exact: true }).selectOption("6");
@@ -1493,7 +1491,7 @@ test("積立額の逆算を反映して複数操作を戻し、別プランと�
   page,
 }) => {
   await page.goto("/");
-  const goal = page.getByLabel("目標資産額（円）");
+  const goal = page.getByLabel("全資産の目標額（円）");
   await page.getByText("目標資産額・積立額の逆算").click();
   await goal.fill("1200000");
   await click(page, "必要額を計算");
@@ -1570,7 +1568,7 @@ test("ボーナス一括分だけ別年利に分け、資産ごとに超過分�
   await page.getByLabel("口座区分").selectOption("NISAつみたて投資枠");
   await page.locator(".nisa-details:visible > summary").click();
   await page.getByLabel("NISA枠を超えた分").selectOption("growth-taxable");
-  await click(page, "ボーナス月に成長枠で一括投資");
+  await click(page, "ボーナス投資を追加");
   await page.getByLabel("一括投資額（円）").fill("500000");
   await expect(page.locator(".total-value")).toHaveText("1,700,000円");
   await click(page, "一括分を別の資産に分ける");

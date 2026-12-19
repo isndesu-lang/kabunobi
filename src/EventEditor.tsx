@@ -10,6 +10,8 @@ const labels: Record<EventKind, string> = {
   pause: "積立を休む",
   resume: "積立を再開",
   lumpSum: "一括投資",
+  bonus: "積立を増額（つみたて投資枠）",
+  taxableLumpSum: "一括投資（課税口座）",
   minimum: "現金最低額を変更",
 };
 
@@ -18,8 +20,14 @@ const valueLabels = {
   contribution: "変更後の積立額",
   resume: "再開する積立額",
   lumpSum: "一括投資額",
+  taxableLumpSum: "一括投資額",
+  bonus: "この月だけ加える額",
   minimum: "変更後の現金最低額",
 };
+
+function isExtra(kind: string) {
+  return kind === "lumpSum" || kind === "taxableLumpSum" || kind === "bonus";
+}
 
 interface Props {
   onSplit: (id: string) => void;
@@ -86,7 +94,7 @@ export default function EventEditor({
             onClick={() => addEvent(true)}
           >
             <Plus />
-            ボーナス月に成長枠で一括投資
+            ボーナス投資を追加
           </button>
         ),
       )}
@@ -106,14 +114,20 @@ export default function EventEditor({
           )}
         </summary>
         <p className="hint intro">
-          {events.some((e) => e.kind === "lumpSum")
-            ? "一括投資は指定した年月の1回だけです。"
+          {events.some((e) => isExtra(e.kind))
+            ? "ボーナス・一括投資は指定した年月の1回だけです。"
             : cash
               ? "最低保有額や積立は指定月から変更できます。"
               : "年利と積立額は変更月から適用します。"}
           {regular &&
+            events.some((e) => isExtra(e.kind)) &&
+            "「内容」で購入先を選べます。"}
+          {regular &&
+            events.some((e) => e.kind === "bonus") &&
+            "増額はボーナス設定に対応する積立契約を想定します。"}
+          {regular &&
             events.some((e) => e.kind === "lumpSum" && e.growthPurchase) &&
-            "成長枠の対象商品を想定し、毎月のつみたて枠は変わりません。"}
+            "成長枠での購入は両枠の対象商品が前提です。"}
         </p>
         {events.map((event, index) => {
           const error = errors?.[index];
@@ -138,7 +152,10 @@ export default function EventEditor({
                           regular && e.target.value === "lumpSum"
                             ? true
                             : undefined,
-                        value: "",
+                        value:
+                          isExtra(event.kind) && isExtra(e.target.value)
+                            ? event.value
+                            : "",
                         endMonth:
                           e.target.value === "pause" ? event.month : undefined,
                       })
@@ -147,6 +164,9 @@ export default function EventEditor({
                     {Object.entries(labels)
                       .filter(
                         ([kind]) =>
+                          (regular ||
+                            event.kind === kind ||
+                            (kind !== "bonus" && kind !== "taxableLumpSum")) &&
                           (kind !== "minimum" || cash || event.kind === kind) &&
                           (kind !== "rate" ||
                             !cash ||
@@ -238,8 +258,9 @@ export default function EventEditor({
                   />
                 )}
                 {!cash &&
-                  event.kind === "lumpSum" &&
-                  (!regular || event.growthPurchase) && (
+                  ((event.kind === "lumpSum" &&
+                    (!regular || event.growthPurchase)) ||
+                    (regular && event.kind === "taxableLumpSum")) && (
                     <div className="split-rate">
                       <button
                         type="button"

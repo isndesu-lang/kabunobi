@@ -23,6 +23,8 @@ const eventNames = {
   pause: "積立停止",
   resume: "積立再開",
   lumpSum: "一括投資",
+  bonus: "つみたて枠の増額",
+  taxableLumpSum: "一括投資（課税口座）",
   minimum: "現金最低額変更",
 };
 function rateLabel(value: string) {

@@ -79,6 +79,7 @@ export function prepareBasicPlan(input: BasicPlanInput, cash = false) {
     start,
     end !== null && end <= lastCalendarMonth ? end : null,
     cash,
+    baseContribution,
   );
   if (
     initial === null ||
@@ -155,9 +156,18 @@ export class InvestmentBalance {
       this.pausedThrough = change.pausedThrough;
     return {
       annualPercent: this.rate,
-      contribution: month <= this.pausedThrough ? zero : this.contribution,
+      contribution:
+        month <= this.pausedThrough
+          ? zero
+          : change?.bonus
+            ? this.contribution.plus(change.bonus)
+            : this.contribution,
       lumpSum: change?.lumpSum ?? zero,
     };
+  }
+
+  taxableLumpSumAt(month: number) {
+    return this.changes.get(month)?.taxableLumpSum ?? zero;
   }
 
   minimumAt(month: number) {

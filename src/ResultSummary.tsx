@@ -48,6 +48,12 @@ function Notices({
   const shortages = withdrawalShortfalls(result);
   const reserve = result.records.find((r) => r.reserve && r.shortage.gt(0));
   const cash = result.cashPurchases.find((p) => p.shortage.gt(0));
+  const cashShortage =
+    cash &&
+    result.cashPurchases.reduce(
+      (sum, p) => (p.yearMonth === cash.yearMonth ? sum.plus(p.shortage) : sum),
+      zero,
+    );
   const first = result.nisaAdjustments[0];
   const adjusted = first && result.assets.find((a) => a.id === first.asset);
   if (!shortages.length && !reserve && !cash && !first) return null;
@@ -100,9 +106,9 @@ function Notices({
           {japaneseMonth(reserve.yearMonth)}）{detail(reserve.yearMonth)}
         </p>
       )}
-      {cash && (
+      {cash && cashShortage && (
         <p>
-          <strong>購入資金が{shortageYen(cash.shortage)}不足</strong>（
+          <strong>購入資金が月合計で{shortageYen(cashShortage)}不足</strong>（
           {japaneseMonth(cash.yearMonth)}）{detail(cash.yearMonth)}
         </p>
       )}

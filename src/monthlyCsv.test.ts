@@ -42,9 +42,9 @@ it("CSVはBOM付きで各月1行、利用者の入力文字列や数式は出力
   expect(csv).not.toContain("=1+2");
   const lines = csv.trimEnd().split("\r\n");
   expect(lines).toHaveLength(3);
-  expect(lines.every((line) => line.split(",").length === 12)).toBe(true);
+  expect(lines.every((line) => line.split(",").length === 15)).toBe(true);
   expect(lines[1]).toBe(
-    "2027-01,0,0,1000000,1200000,1118740,500000,300000,279685,20315,800000,100000",
+    "2027-01,0,0,1000000,1200000,1118740,500000,300000,279685,20315,800000,100000,300000,20315,279685",
   );
   expect(lines[2]).toContain("2027-02,0,0,1000000,1200000");
 });

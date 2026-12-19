@@ -340,7 +340,8 @@ export default function PlanManager({
                               (result.assets.indexOf(csvAsset) + 1) +
                               "_"
                             : "") +
-                          result.yearMonth +
+                          (result.extension?.rows.at(-1)?.yearMonth ??
+                            result.yearMonth) +
                           ".csv",
                         "text/csv;charset=utf-8",
                       );
@@ -351,6 +352,7 @@ export default function PlanManager({
                     月別データを保存（CSV）
                     <small>
                       {csvAsset?.name ?? "全資産"}の月末残高・元本・税額など
+                      {result?.extension && "（取り崩し延長分を含む）"}
                     </small>
                   </span>
                 </button>
@@ -401,7 +403,7 @@ export default function PlanManager({
                 資産ごとに「口座区分」で毎月先に使う枠を選び、「詳細設定」の「NISA枠を超えた分」で次の枠とその後の購入先を選びます。両枠で積み立てられる商品を想定します。
               </p>
               <p>
-                ボーナスだけ成長枠で買う場合は、つみたて枠の「詳細設定」で「ボーナス月に成長枠で一括投資」を押します。指定した年月の1回だけ購入します。一括投資はつみたて枠には回しません。
+                つみたて枠の「詳細設定」から「ボーナス投資を追加」を押し、「内容」で指定月だけの積立増額か、成長枠・課税口座での一括投資を選びます。増額の可否は金融機関や決済方法によります。
               </p>
               <h3>保有中の資産を入力する</h3>
               <p>

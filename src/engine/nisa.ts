@@ -16,6 +16,22 @@ export function nisaBucket(account: string): NisaBucket | undefined {
   if (account === "NISA成長投資枠") return "growth";
 }
 
+// 年内購入・売却は開始年に紐づく。計画外の保有残高は年をまたいでも残す。
+export function resetAnnualOpening(value: NisaOpening) {
+  const next = { ...value };
+  let changed = false;
+  for (const bucket of buckets) {
+    const input = value[bucket];
+    if (!input) continue;
+    if (
+      [input.bought, input.sold].some((v) => v?.trim() && !readYen(v)?.isZero())
+    )
+      changed = true;
+    next[bucket] = { outside: input.outside };
+  }
+  return changed ? next : value;
+}
+
 function excess(value: Decimal) {
   return value.gt(0) && value.lt("0.5") ? "1円未満" : value.toFixed(0) + "円";
 }

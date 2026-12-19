@@ -5,7 +5,11 @@ import { Plus, Trash2, X } from "lucide-react";
 import YearMonthField from "./YearMonthField";
 import { AmountField } from "./InputFields";
 import { isCash, isTaxable, type Asset } from "./engine/portfolio";
-import type { Withdrawal, WithdrawalSource } from "./engine/withdrawals";
+import {
+  switchWithdrawalPeriod,
+  type Withdrawal,
+  type WithdrawalSource,
+} from "./engine/withdrawals";
 
 export function SourceEditor({
   assets,
@@ -308,7 +312,9 @@ export default function WithdrawalEditor({
                   if (kind !== r.kind)
                     edit(r.id, {
                       kind,
-                      afterPeriod: kind === "once" ? undefined : r.afterPeriod,
+                      ...(kind === "once" && r.afterPeriod
+                        ? switchWithdrawalPeriod(r, false)
+                        : {}),
                       value: kind === "rate" || rate ? "" : r.value,
                     });
                 }}
@@ -388,10 +394,7 @@ export default function WithdrawalEditor({
                       type="checkbox"
                       checked={!!r.afterPeriod}
                       onChange={(e) =>
-                        edit(r.id, {
-                          afterPeriod: e.target.checked,
-                          endMonth: "",
-                        })
+                        edit(r.id, switchWithdrawalPeriod(r, e.target.checked))
                       }
                     />
                     運用終了の翌月から取り崩す

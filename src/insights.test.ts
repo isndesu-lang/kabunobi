@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
+import { resetAnnualOpening } from "./engine/nisa";
 import { Amount } from "./engine/monthly";
 import { calculatePortfolio } from "./engine/portfolio";
 import {
+  changeAccount,
   newPlan,
   newLibrary,
   decodeLibrary,
@@ -11,6 +13,7 @@ import {
 import { purchasingPower, requiredMonthly, timeline } from "./insights";
 import { monthlyCsv } from "./monthlyCsv";
 import { buildTrend } from "./trend";
+import { switchWithdrawalPeriod } from "./engine/withdrawals";
 
 function setup() {
   const p = newPlan();
@@ -260,6 +263,14 @@ test("その他の税率は資産ごとの売却益に適用し、開始時・�
   expect(r.extension?.rows).toHaveLength(10);
   expect(r.extension?.records[0]?.lines[0]?.tax.toNumber()).toBe(30000);
   expect(r.extension?.rows[0]?.afterTax.toNumber()).toBe(1530000);
+  for (const id of ["", a.id]) {
+    const csv = monthlyCsv(r, id).trimEnd().split("\r\n");
+    expect(csv).toHaveLength(23);
+    expect(csv[13]).toContain("2040-01,0,0,1000000,1800000,1530000,");
+    expect(csv.at(-1)).toMatch(
+      /^2040-10,0,0,1000000,0,0,.*,200000,30000,170000$/,
+    );
+  }
   w.afterPeriod = false;
   w.kind = "once";
   const sold = run(p);
@@ -304,6 +315,133 @@ test("その他は0〜100％を個別に指定し、従来の分類だけの資�
     1795000, 1796850, 2000000,
   ]);
   expect(r.afterTax.toNumber()).toBe(5591850);
+});
+
+test("下落時にNISAの見送りが始まる手前の達成額を見つける", async () => {
+  const { p, a } = setup();
+  p.period.startMonth = "2027-01";
+  p.goal.yen = "1170000";
+  a.account = "NISAつみたて投資枠";
+  a.annualPercent = "-5";
+  a.overflow = "skip";
+  const answer = await requiredMonthly(p, a.id, "2027-12");
+  expect(answer?.amount).toBe(99809);
+  expect(answer?.balance.toFixed(0)).toBe("1170006");
+  a.monthlyYen = "99808";
+  expect(run(p).balance.lt(p.goal.yen)).toBe(true);
+});
+
+test("預金から移した額の利息は月末振替だけ。月初は当月入金も原資にできる", () => {
+  const { p, a } = setup();
+  Object.assign(p.period, { years: "0", months: "1", timing: "start" });
+  Object.assign(a, {
+    account: "預金",
+    annualPercent: "1",
+    initialYen: "1000000",
+  });
+  const fund = newAsset(2);
+  fund.fundingCashId = a.id;
+  fund.monthlyYen = "1000000";
+  p.assets.push(fund);
+  expect(run(p).balance.toString()).toBe("1000000");
+  p.period.timing = "end";
+  expect(run(p).balance.toFixed(0)).toBe("1000830");
+  p.period.timing = "start";
+  a.monthlyYen = "500000";
+  fund.monthlyYen = "1200000";
+  const r = run(p);
+  expect(r.principal.toNumber()).toBe(1500000);
+  expect(r.assets[0]?.balance.toFixed(0)).toBe("300249");
+  expect(r.assets[0]?.gain.toFixed(0)).toBe("249");
+});
+
+test("運用終了翌月からの取り崩しを解除すると保存前の終了月も戻る", () => {
+  const { p, w } = drawdown();
+  Object.assign(w, {
+    afterPeriod: false,
+    startMonth: "2039-02",
+    endMonth: "2039-08",
+  });
+  Object.assign(w, switchWithdrawalPeriod(w, true));
+  const saved = decodeLibrary(JSON.stringify(newLibrary(p))).plans[0]!;
+  expect(run(saved).records).toHaveLength(0);
+  const rule = saved.withdrawals[0]!;
+  Object.assign(rule, switchWithdrawalPeriod(rule, false));
+  expect(rule.endMonth).toBe("2039-08");
+  expect(run(saved).extension).toBeUndefined();
+});
+
+test("ボーナス月の増額と成長枠・課税口座の一括を合算せず、翌月は通常の積立に戻る", () => {
+  const { p, a } = setup();
+  a.account = "NISAつみたて投資枠";
+  a.monthlyYen = "30000";
+  const cash = newAsset(2);
+  cash.account = "預金";
+  cash.initialYen = "4000000";
+  p.assets.push(cash);
+  a.fundingCashId = cash.id;
+  a.overflow = "taxable";
+  const month = "2039-06";
+  a.events = [
+    { id: "extra", month, kind: "bonus", value: "200000" },
+    { id: "tax", month, kind: "taxableLumpSum", value: "100000" },
+    {
+      id: "growth",
+      month,
+      kind: "lumpSum",
+      growthPurchase: true,
+      value: "2500000",
+    },
+  ];
+  const saved = decodeLibrary(JSON.stringify(newLibrary(p))).plans[0]!;
+  const r = run(saved);
+  expect(r.rows[5]!.contribution.toNumber()).toBe(230000);
+  expect(r.rows[6]!.contribution.toNumber()).toBe(30000);
+  expect(r.rows[5]!.lumpSum.toNumber()).toBe(2600000);
+  expect(r.balance.toNumber()).toBe(4000000);
+  expect(
+    r.assets.find((x) => x.account === "課税口座")?.balance.toNumber(),
+  ).toBe(200000);
+  expect(r.nisa.at(-1)?.growthAnnual.toNumber()).toBe(0);
+  expect(r.nisa.at(-1)?.regularAnnual.toNumber()).toBe(640000);
+  a.events = [...a.events, { id: "stop", month, kind: "pause", value: "" }];
+  expect(calculatePortfolio(p.period, p.assets, p).ok).toBe(false);
+  a.events = [{ id: "extra", month, kind: "bonus", value: "200000" }];
+  a.monthlyYen = "0";
+  expect(calculatePortfolio(p.period, p.assets, p).ok).toBe(false);
+});
+
+test("開始年変更は年内分だけクリアし、計画外の簿価と元データは維持", () => {
+  const opening = {
+    regular: { sold: "50000", bought: "100000", outside: "50000" },
+  };
+  expect(resetAnnualOpening(opening)).toEqual({
+    regular: { outside: "50000" },
+  });
+  expect(opening.regular.bought).toBe("100000");
+});
+
+test("その他から現金に変更し、保存後に戻しても種類名・年利・税率が残る", () => {
+  const { p, a } = setup();
+  Object.assign(a, {
+    account: "その他",
+    category: "その他",
+    customCategory: "BTC",
+    annualPercent: "8",
+    taxPercent: "30",
+    initialYen: "1000000",
+  });
+  Object.assign(a, changeAccount(a, "現金"));
+  expect(run(p).balance.toNumber()).toBe(1000000);
+  const saved = decodeLibrary(JSON.stringify(newLibrary(p))).plans[0]!;
+  const b = saved.assets[0]!;
+  Object.assign(b, changeAccount(b, "その他"));
+  expect(b).toMatchObject({
+    annualPercent: "8",
+    taxPercent: "30",
+    customCategory: "BTC",
+  });
+  expect(run(saved).afterTax.toFixed(0)).toBe("1056000");
 });
 
 function drawdown() {

@@ -7,6 +7,7 @@ import { zero } from "./engine/monthly";
 import { yen } from "./settlementDisplay";
 import { assetColor } from "./settlementDisplay";
 import EventEditor from "./EventEditor";
+import { changeAccount } from "./plans";
 import { SourceEditor } from "./WithdrawalEditor";
 import {
   accounts,
@@ -63,7 +64,9 @@ export function ContributionTotal({ assets }: { assets: readonly Asset[] }) {
           毎月の外部入金合計 <b>{yen(external)}</b>
         </div>
       )}
-      <small>予定変更・枠調整前。購入は登録順です。</small>
+      <small>
+        予定変更・枠調整前。同月は一括投資が先で、同じ種類は登録順です。
+      </small>
     </div>
   );
 }
@@ -172,11 +175,7 @@ export default function AssetEditor({
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const custom = asset.account === "その他";
   function chooseOther() {
-    onEdit({
-      account: "その他",
-      category: "その他",
-      taxPercent: asset.taxPercent ?? "",
-    });
+    onEdit(changeAccount(asset, "その他"));
     requestAnimationFrame(() =>
       document.getElementById(asset.id + "-custom-kind")?.focus(),
     );
@@ -301,12 +300,7 @@ export default function AssetEditor({
           onChange={(e) => {
             const account = e.target.value as Asset["account"];
             if (account === "その他") return chooseOther();
-            onEdit({
-              account,
-              ...(isCash(account) ? { annualPercent: "0" } : {}),
-              // 「その他」に戻したときのために税率は残す。ほかの口座の試算には使わない。
-              ...(custom ? { category: undefined } : {}),
-            });
+            onEdit(changeAccount(asset, account));
           }}
         >
           {accounts

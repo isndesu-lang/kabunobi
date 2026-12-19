@@ -10,7 +10,7 @@ import ProjectionChart, {
   GoalCard,
   TrendChart,
 } from "./ProjectionChart";
-import { nisaBucket } from "./engine/nisa";
+import { nisaBucket, resetAnnualOpening } from "./engine/nisa";
 import { newAsset, newPlan } from "./plans";
 import { usePlanLibrary } from "./usePlanLibrary";
 import PlanManager from "./PlanManager";
@@ -491,6 +491,24 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
   const endMonth =
     end !== null && end <= lastCalendarMonth ? toYearMonth(end) : undefined;
   function update<K extends keyof Period>(key: K, value: Period[K]) {
+    const year = input.startMonth.slice(0, 4);
+    if (key === "startMonth" && value.slice(0, 4) !== year) {
+      const next = resetAnnualOpening(nisaOpening);
+      if (next !== nisaOpening) {
+        if (
+          !window.confirm(
+            `開始年を${value.slice(0, 4)}年に変更し、${year}年のNISA購入額・売却分の取得額をリセットしますか？ 計画外の保有分は残ります。`,
+          )
+        )
+          return;
+        store.edit((p) => ({
+          ...p,
+          period: { ...p.period, startMonth: value },
+          nisaOpening: next,
+        }));
+        return;
+      }
+    }
     store.edit((p) => ({ ...p, period: { ...p.period, [key]: value } }));
   }
 
@@ -521,13 +539,22 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
   }
   function splitPurchase(source: Asset, eventId: string) {
     const event = source.events.find((e) => e.id === eventId);
-    if (!event || event.kind !== "lumpSum") return;
+    if (!event || (event.kind !== "lumpSum" && event.kind !== "taxableLumpSum"))
+      return;
     const policy = assetOverflow(source, mode);
     const bonus = nisaBucket(source.account) === "regular";
+    const taxable = event.kind === "taxableLumpSum";
+    if (
+      withdrawals.length &&
+      !window.confirm(
+        "分けた資産は、登録済みの取り崩し対象に含まれません。必要に応じて取り崩す資産を追加してください。分けますか？",
+      )
+    )
+      return;
     const separate: Asset = {
       ...newAsset(assets.length + 1),
       name: source.name + "（" + event.month + " 一括分）",
-      account: bonus ? "NISA成長投資枠" : source.account,
+      account: taxable ? "課税口座" : bonus ? "NISA成長投資枠" : source.account,
       annualPercent: source.annualPercent,
       category: source.category,
       customCategory: source.customCategory,
@@ -539,7 +566,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
             ? "taxable"
             : "skip"
           : policy,
-      events: [{ ...event, growthPurchase: undefined }],
+      events: [{ ...event, kind: "lumpSum", growthPurchase: undefined }],
     };
     // 既存の積立・取り崩しは元の資産に残し、一括注文だけを移す。
     setAssets((prev) =>
@@ -691,7 +718,7 @@ function Simulator({ store }: { store: ReturnType<typeof usePlanLibrary> }) {
   );
   const openingFields = hasNisa && (
     <NisaOpeningEditor
-      january={input.startMonth.endsWith("-01")}
+      startMonth={input.startMonth}
       value={nisaOpening}
       onChange={(value) => store.edit((p) => ({ ...p, nisaOpening: value }))}
     />

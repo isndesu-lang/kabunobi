@@ -10,7 +10,14 @@ import {
 } from "./planInputs";
 
 export type EventKind =
-  "rate" | "contribution" | "pause" | "resume" | "lumpSum" | "minimum";
+  | "rate"
+  | "contribution"
+  | "pause"
+  | "resume"
+  | "lumpSum"
+  | "bonus"
+  | "taxableLumpSum"
+  | "minimum";
 
 export interface PlanEvent {
   id: string;
@@ -35,6 +42,8 @@ interface MonthlyChanges {
   contribution?: Decimal;
   pausedThrough?: number;
   lumpSum: Decimal;
+  taxableLumpSum?: Decimal;
+  bonus?: Decimal;
 }
 
 export function prepareEvents(
@@ -42,6 +51,7 @@ export function prepareEvents(
   start: number | null,
   end: number | null,
   cash = false,
+  baseContribution?: Decimal | null,
 ) {
   const byMonth = new Map<number, MonthlyChanges>();
   const firstChange = new Map<string, number>();
@@ -83,12 +93,14 @@ export function prepareEvents(
       case "contribution":
       case "minimum":
       case "resume":
+      case "bonus":
+      case "taxableLumpSum":
       case "lumpSum": {
         amount = readYen(event.value);
         if (event.kind === "minimum" && !cash)
           error.kind = "最低保有額は現金資産に設定してください。";
         const needsPositive =
-          event.kind === "resume" || event.kind === "lumpSum";
+          event.kind !== "contribution" && event.kind !== "minimum";
         if (amount === null || (needsPositive && amount.isZero())) {
           error.value = moneyError(event.value, needsPositive);
         }
@@ -100,7 +112,9 @@ export function prepareEvents(
     }
 
     if (month === null || error.month || error.endMonth) return;
-    if (event.kind !== "lumpSum") {
+    if (event.kind === "bonus") {
+      contributions.push({ month, index });
+    } else if (event.kind !== "lumpSum" && event.kind !== "taxableLumpSum") {
       const field =
         event.kind === "rate"
           ? "年利"
@@ -122,9 +136,13 @@ export function prepareEvents(
     const changes = byMonth.get(month) ?? { lumpSum: new Amount(0) };
     if (event.kind === "rate") changes.rate = amount;
     else if (event.kind === "minimum") changes.minimum = amount;
-    else if (event.kind === "lumpSum")
+    else if (event.kind === "bonus")
+      changes.bonus = amount.plus(changes.bonus ?? 0);
+    else if (event.kind === "lumpSum" || event.kind === "taxableLumpSum") {
       changes.lumpSum = changes.lumpSum.plus(amount);
-    else if (event.kind === "pause" && event.endMonth !== undefined)
+      if (event.kind === "taxableLumpSum")
+        changes.taxableLumpSum = amount.plus(changes.taxableLumpSum ?? 0);
+    } else if (event.kind === "pause" && event.endMonth !== undefined)
       changes.pausedThrough = readYearMonth(event.endMonth)!;
     else changes.contribution = amount;
     byMonth.set(month, changes);
@@ -132,8 +150,21 @@ export function prepareEvents(
 
   // 入力順に関係なく、休止期間内の積立変更や二重停止を防ぐ。
   contributions.sort((a, b) => a.month - b.month);
+  let monthly = baseContribution;
   let pausedThrough = -1;
   for (const { month, index } of contributions) {
+    const change = byMonth.get(month);
+    monthly = change?.contribution ?? monthly;
+    if (events[index]!.kind === "bonus") {
+      if (
+        month <= pausedThrough ||
+        change?.pausedThrough !== undefined ||
+        monthly?.isZero()
+      )
+        errors[index]!.kind =
+          "積立がある月を選んでください。休止中や月額0円では増額できません。";
+      continue;
+    }
     if (month <= pausedThrough) {
       errors[index]!.kind =
         "休止期間と重なっています。積立の変更は休止期間外に指定してください。";

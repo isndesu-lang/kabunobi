@@ -497,7 +497,7 @@ export function GoalCard({
         目標資産額・積立額の逆算
       </summary>
       <AmountField
-        label="目標資産額"
+        label="全資産の目標額"
         value={goal.yen}
         unit="円"
         placeholder="目標額を入力"

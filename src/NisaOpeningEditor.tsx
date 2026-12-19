@@ -7,18 +7,20 @@ const fields = {
 };
 export default function NisaOpeningEditor({
   value,
-  january,
+  startMonth,
   onChange,
 }: {
   value: NisaOpening;
-  january: boolean;
+  startMonth: string;
   onChange: (v: NisaOpening) => void;
 }) {
+  const january = startMonth.endsWith("-01");
   return (
     <details className="asset-events">
       <summary>開始時点ですでに使っているNISA枠</summary>
       <p className="hint">
-        開始月の直前までの金額を入力します。年内の購入・売却は計画内外の合計です。「計画外」には、この画面に登録した資産を含めません。
+        {startMonth.slice(0, 4)}
+        年の購入・売却は、開始月の直前までの計画内外の合計です。「計画外」には、この画面に登録した資産を含めません。
       </p>
       {buckets.map((b) => (
         <fieldset className="asset" key={b}>
@@ -30,6 +32,7 @@ export default function NisaOpeningEditor({
               (value[b]?.[key] === undefined ||
                 value[b]?.[key] === "0") ? null : (
                 <label key={key}>
+                  {key !== "outside" && startMonth.slice(0, 4) + "年・"}
                   {fields[key]}（円）
                   <input
                     type="text"

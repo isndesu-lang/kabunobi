@@ -285,7 +285,7 @@ export function GoalSolver({
       )}
       <p className="hint">
         「{asset.name}
-        」の当初の月額を逆算します。積立の変更予定や枠の制限も反映します。
+        」の当初の月額を逆算します。目標は全資産の合計です。
       </p>
       <button
         className="secondary"

@@ -20,6 +20,7 @@ export interface Withdrawal {
   kind: "once" | "monthly" | "rate";
   startMonth: string;
   afterPeriod?: boolean;
+  savedEndMonth?: string;
   endMonth: string;
   value: string;
   unit: TargetUnit;
@@ -27,6 +28,15 @@ export interface Withdrawal {
   sources: WithdrawalSource[];
   destination: string; // 空は生活費等の支出
 }
+// 延長時にだけ終了月を退避し、計算に使う endMonth とは分ける。
+export function switchWithdrawalPeriod(rule: Withdrawal, afterPeriod: boolean) {
+  return {
+    afterPeriod,
+    endMonth: afterPeriod ? "" : (rule.savedEndMonth ?? ""),
+    savedEndMonth: afterPeriod ? rule.endMonth : undefined,
+  };
+}
+
 export interface SaleAccount {
   id: string;
   cash: boolean;
