@@ -411,7 +411,10 @@ test("JavaScriptなしでも株のびと試算例を読み取れ、サイトマ�
       page.locator("meta[name=google-site-verification]"),
     ).toHaveAttribute("content", /\S+/);
     const notices = page.locator("[data-nosnippet]");
-    await expect(notices.locator("noscript")).toContainText("JavaScript");
+    // Playwright のテキスト検索は noscript 自体を除外するため、表示される段落を検証する。
+    const message = notices.locator("noscript > p");
+    await expect(message).toBeVisible();
+    await expect(message).toContainText("JavaScript");
     await expect(notices.locator("#loading-failed")).toHaveCount(1);
     await expect(
       notices.getByRole("link", { name: "入力せずに試算例を見る" }),
