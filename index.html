@@ -8,12 +8,12 @@
       content="XbQ36OR5cVQyuGqaKwkdQVEChURRymuvV6kQr_tir9Q"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" type="image/svg+xml" href="/src/mark.svg" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png" />
     <link rel="canonical" href="https://isndesu-lang.github.io/kabunobi/" />
     <link rel="stylesheet" href="/src/style.css" />
     <meta
       name="description"
-      content="積立額を途中で変えたら、将来いくらになる？ 株のびは株式・投資信託の無料シミュレーターです。NISAと課税口座を分けて、ボーナス月の一括投資や取り崩し後の残高、税引後の手取りを月ごとに確認できます。"
+      content="積立額を途中で変えたら、将来いくらになる？ 退職後に毎月20万円ずつ取り崩すと、資産は何年もつ？ 株のびなら、NISAと課税口座をまとめて、月ごとの残高と税引後の手取りを無料で試算できます。"
     />
     <title>株のび | 株式・投資信託の積立・取り崩しシミュレーター</title>
     <meta property="og:type" content="website" />
@@ -28,7 +28,7 @@
     />
     <meta
       property="og:description"
-      content="積立を途中で休んだら？ 毎月の生活費を取り崩したら？ NISAと課税口座を分けて、資産推移と税引後の手取りを試算できます。"
+      content="積立額を途中で変えたら、将来いくらになる？ 退職後に毎月20万円ずつ取り崩すと、資産は何年もつ？ 株のびなら、NISAと課税口座をまとめて、月ごとの残高と税引後の手取りを無料で試算できます。"
     />
   </head>
   <body>
@@ -44,15 +44,21 @@
       </header>
       <main class="page-width">
         <p>
-          株式・投資信託の積立と取り崩しを月ごとに試算できます。NISAと課税口座の資産推移や、売却時の税額と手取りを確認できます。
+          株のびは、NISAと課税口座をまとめて試算できる無料の積立・取り崩しシミュレーターです。積立額を途中で変えたときの資産推移や、退職後に生活費を取り崩せる期間、税引後の手取りを月ごとに確認できます。
         </p>
-        <noscript
-          >ブラウザでJavaScriptを有効にしてから、このページを再読み込みしてください。</noscript
-        >
-        <p id="loading-failed" hidden role="alert">
-          試算画面を読み込めません。通信状況を確認して<a href="./">再読み込み</a
-          >してください。保存した入力を残すため、サイトデータは消さずにお試しください。
-        </p>
+        <div data-nosnippet>
+          <noscript>
+            <p>
+              試算するにはJavaScriptを有効にして、ページを再読み込みしてください。
+            </p>
+            <a href="./guide.html">入力せずに試算例を見る</a>
+          </noscript>
+          <p id="loading-failed" hidden role="alert">
+            試算画面を読み込めません。通信状況を確認して<a href="./"
+              >再読み込み</a
+            >してください。保存した入力を残すため、サイトデータは消さずにお試しください。
+          </p>
+        </div>
       </main>
     </div>
     <script>

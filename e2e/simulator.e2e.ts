@@ -393,6 +393,10 @@ test("JavaScriptなしでも株のびと試算例を読み取れ、サイトマ�
         site + path,
       );
       expect(xml).toContain("<loc>" + site + path + "</loc>");
+      await expect(page.locator("link[rel=icon]")).toHaveAttribute(
+        "href",
+        /favicon\.png$/,
+      );
       await expect(page.getByRole("heading", { level: 1 })).toContainText(
         "株のび",
       );
@@ -406,6 +410,12 @@ test("JavaScriptなしでも株のびと試算例を読み取れ、サイトマ�
     await expect(
       page.locator("meta[name=google-site-verification]"),
     ).toHaveAttribute("content", /\S+/);
+    const notices = page.locator("[data-nosnippet]");
+    await expect(notices.locator("noscript")).toContainText("JavaScript");
+    await expect(notices.locator("#loading-failed")).toHaveCount(1);
+    await expect(
+      notices.getByRole("link", { name: "入力せずに試算例を見る" }),
+    ).toHaveAttribute("href", "./guide.html");
     await page.getByRole("link", { name: "使い方" }).click();
     await expect(page).toHaveURL("/guide.html");
   } finally {
